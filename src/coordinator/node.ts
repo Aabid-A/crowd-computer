@@ -34,11 +34,15 @@ export interface CoordinatorOptions {
   addresses: Readonly<Record<NodeId, string>>;
   /** Holds `<id>.json`, the coordinator's saved term, vote and log. */
   dataDir: string;
+  /** The secret shared by the cluster's coordinators; see WebSocketTransport. */
+  token: string;
   timing?: Timing;
   /** Called after any step that changes role, term or leader. */
   onChange?: (status: CoordinatorStatus) => void;
   /** Called once per log entry, in order, when it commits. */
   onCommit?: (index: number, entry: Readonly<LogEntry>) => void;
+  /** Called if the coordinator cannot listen on its address. Throws by default. */
+  onListenError?: (address: string, error: Error) => void;
 }
 
 export interface Coordinator {
@@ -50,7 +54,18 @@ export interface Coordinator {
   stop(): Promise<void>;
 }
 
-export function startCoordinator({ id, addresses, dataDir, timing, onChange, onCommit }: CoordinatorOptions): Coordinator {
+export function startCoordinator({
+  id,
+  addresses,
+  dataDir,
+  token,
+  timing,
+  onChange,
+  onCommit,
+  onListenError = (_address, error) => {
+    throw error;
+  },
+}: CoordinatorOptions): Coordinator {
   mkdirSync(dataDir, { recursive: true });
   const clock = systemClock;
   const store = new FileStore(join(dataDir, `${id}.json`));
@@ -65,6 +80,8 @@ export function startCoordinator({ id, addresses, dataDir, timing, onChange, onC
   });
   const transport = new WebSocketTransport<Message>({
     addresses,
+    token,
+    onListenError: (_id, address, error) => onListenError(address, error),
     parse: (value) => {
       const parsed = parseMessage(value);
       return parsed.ok ? parsed.message : undefined;

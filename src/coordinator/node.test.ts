@@ -7,6 +7,7 @@ import { WebSocket } from "ws";
 import { startCoordinator, type Coordinator } from "./node.js";
 
 const IDS = ["a", "b", "c"];
+const TOKEN = "test-cluster-token";
 
 /** Ports the OS reports free right now. */
 async function freePorts(count: number): Promise<number[]> {
@@ -38,7 +39,7 @@ describe("coordinators over WebSockets", () => {
   let addresses: Record<string, string>;
   const running = new Map<string, Coordinator>();
 
-  const start = (id: string) => running.set(id, startCoordinator({ id, addresses, dataDir }));
+  const start = (id: string) => running.set(id, startCoordinator({ id, addresses, dataDir, token: TOKEN }));
   const stop = async (id: string) => {
     await running.get(id)?.stop();
     running.delete(id);
@@ -87,21 +88,50 @@ describe("coordinators over WebSockets", () => {
     expect(rejoined.term).toBe(second.term);
   });
 
+  /** A raw connection to `id`'s listener, open and ready to send. */
+  const connect = async (id: string) => {
+    const socket = new WebSocket(addresses[id]!);
+    socket.on("error", () => {});
+    await new Promise((resolve) => socket.once("open", resolve));
+    return socket;
+  };
+  const voteRequest = (from: string, term: number) =>
+    JSON.stringify({ type: "vote-request", term, from, lastLogIndex: 0, lastLogTerm: 0 });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  it("ignores a connection that names a real coordinator without the cluster's token", async () => {
+    start("a");
+    const missing = await connect("a");
+    const wrong = await connect("a");
+    missing.send(JSON.stringify({ hello: "b" }));
+    missing.send(voteRequest("b", 500));
+    wrong.send(JSON.stringify({ hello: "c", token: "not-the-token" }));
+    wrong.send(voteRequest("c", 400));
+    await settle();
+    expect(running.get("a")!.status().term).toBeLessThan(400);
+  });
+
   it("drops messages whose sender does not match the connection, and connections from unknown ids", async () => {
     start("a");
-    const wrongFrom = new WebSocket(addresses.a!);
-    const unknown = new WebSocket(addresses.a!);
-    await Promise.all([wrongFrom, unknown].map((ws) => new Promise((resolve) => ws.once("open", resolve))));
-    // Claims to be b on the connection, then sends a vote request from c in a huge term.
-    wrongFrom.send(JSON.stringify({ hello: "b" }));
-    wrongFrom.send(
-      JSON.stringify({ type: "vote-request", term: 99, from: "c", lastLogIndex: 0, lastLogTerm: 0 }),
-    );
-    unknown.send(JSON.stringify({ hello: "z" }));
-    unknown.send(JSON.stringify({ type: "vote-request", term: 98, from: "z", lastLogIndex: 0, lastLogTerm: 0 }));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const wrongFrom = await connect("a");
+    const unknown = await connect("a");
+    wrongFrom.send(JSON.stringify({ hello: "b", token: TOKEN }));
+    wrongFrom.send(voteRequest("c", 99));
+    unknown.send(JSON.stringify({ hello: "z", token: TOKEN }));
+    unknown.send(voteRequest("z", 98));
+    await settle();
     expect(running.get("a")!.status().term).toBeLessThan(98);
-    wrongFrom.close();
-    unknown.close();
+  });
+
+  it("closes a connection that sends an oversize frame and keeps listening", async () => {
+    start("a");
+    const big = await connect("a");
+    const closed = new Promise<number>((resolve) => big.once("close", resolve));
+    big.send("x".repeat(2 * 1024 * 1024));
+    expect(await closed).toBe(1009);
+    const next = await connect("a");
+    next.send(JSON.stringify({ hello: "b", token: TOKEN }));
+    next.send(voteRequest("b", 50));
+    await waitFor("a to take the term from b", () => (running.get("a")!.status().term === 50 ? true : undefined));
   });
 });
