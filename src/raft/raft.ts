@@ -31,6 +31,13 @@ export const DEFAULT_TIMING: Timing = {
   heartbeatMs: 50,
 };
 
+/**
+ * The most JSON a single append-entries request carries in log entries,
+ * well under the transport's 1 MiB frame limit. Measured as the length of
+ * `JSON.stringify(entries)`.
+ */
+export const DEFAULT_MAX_BATCH_BYTES = 256 * 1024;
+
 export interface RaftOptions {
   id: NodeId;
   /** Every coordinator in the cluster, this one included. */
@@ -41,6 +48,8 @@ export interface RaftOptions {
   /** The time the coordinator starts, from the caller's clock. */
   now: number;
   timing?: Timing;
+  /** Caps the log entries in one append-entries request; see DEFAULT_MAX_BATCH_BYTES. */
+  maxBatchBytes?: number;
 }
 
 export class Raft {
@@ -50,6 +59,7 @@ export class Raft {
   readonly #random: Random;
   readonly #timing: Timing;
   readonly #store: Store;
+  readonly #maxBatchBytes: number;
 
   // Figure 2 state, on all coordinators. Read it through the getters below.
   // The first three are persistent: saved to the store before any message
@@ -70,7 +80,15 @@ export class Raft {
   #nextIndex = new Map<NodeId, number>();
   #matchIndex = new Map<NodeId, number>();
 
-  constructor({ id, coordinators, random, store, now, timing = DEFAULT_TIMING }: RaftOptions) {
+  constructor({
+    id,
+    coordinators,
+    random,
+    store,
+    now,
+    timing = DEFAULT_TIMING,
+    maxBatchBytes = DEFAULT_MAX_BATCH_BYTES,
+  }: RaftOptions) {
     if (!coordinators.includes(id)) throw new Error(`${id} is not one of the coordinators`);
     this.id = id;
     this.#otherCoordinators = coordinators.filter((other) => other !== id);
@@ -78,6 +96,7 @@ export class Raft {
     this.#random = random;
     this.#timing = timing;
     this.#store = store;
+    this.#maxBatchBytes = maxBatchBytes;
     const saved = store.load();
     if (saved) {
       this.#currentTerm = saved.currentTerm;
@@ -249,10 +268,26 @@ export class Raft {
       from: this.id,
       prevLogIndex,
       prevLogTerm: this.#termAt(prevLogIndex),
-      entries: this.#log.slice(prevLogIndex),
+      entries: this.#batchFrom(prevLogIndex),
       leaderCommit: this.#commitIndex,
     };
     return { to: follower, message: request };
+  }
+
+  /**
+   * The log entries after `prevLogIndex` that fit in `maxBatchBytes`, and at
+   * least one, so a log entry larger than the cap still goes. A follower
+   * further behind gets the rest in later requests as its match point moves.
+   */
+  #batchFrom(prevLogIndex: number): LogEntry[] {
+    const entries: LogEntry[] = [];
+    let bytes = 2; // the list's brackets
+    for (const entry of this.#log.slice(prevLogIndex)) {
+      bytes += JSON.stringify(entry).length + (entries.length > 0 ? 1 : 0);
+      if (bytes > this.#maxBatchBytes && entries.length > 0) break;
+      entries.push(entry);
+    }
+    return entries;
   }
 
   #handleAppendEntriesReply(reply: AppendEntriesReply): Outbound[] {
