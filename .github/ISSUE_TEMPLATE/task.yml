@@ -1,0 +1,67 @@
+name: Task
+description: One small piece of work that fits in one PR
+labels: ["ready"]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: One or two sentences. What this is for.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: A checklist someone else can verify. Mark items only you can check by hand with "(needs you)" and add the human-verified label.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: How it will be proven
+      description: A test, a screenshot, command output, or a before/after pair.
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options:
+        - feature
+        - ui
+        - bug
+        - refactor
+        - docs
+    validations:
+      required: true
+  - type: input
+    id: files
+    attributes:
+      label: Files
+      description: Paths or folders likely to change, comma-separated. Leave empty only if unknown; it will then run alone.
+  - type: input
+    id: glossary
+    attributes:
+      label: Glossary terms
+  - type: input
+    id: adrs
+    attributes:
+      label: ADRs
+  - type: input
+    id: design
+    attributes:
+      label: Design references
+      description: e.g. sites/fastshot.md (prompt composer); style mode A or B
+  - type: input
+    id: spec
+    attributes:
+      label: Part of spec
+      description: "#n, or none. The issue is also linked as a sub-issue of the spec."
+  - type: input
+    id: blocked
+    attributes:
+      label: Blocked by
+      description: "#12, #13, or none. Also set as GitHub blocked-by links."

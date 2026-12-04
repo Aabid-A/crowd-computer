@@ -1,0 +1,16 @@
+# Paths where a change is a one-way door (data, schemas, public APIs, auth,
+# billing, CI and the factory itself). Agents never turn on auto-merge for a PR
+# that touches a path listed here; the PR is parked for the owner instead.
+#
+# Later lines win.
+
+/src/protocol/       @Aabid-A
+/src/raft/           @Aabid-A
+
+# Other candidates, not enabled:
+# /migrations/         @your-username
+# /db/schema*          @your-username
+# /api/                @your-username
+# /.github/            @your-username
+# /scripts/check.sh    @your-username
+# /AGENTS.md           @your-username

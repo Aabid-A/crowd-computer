@@ -1,0 +1,75 @@
+name: factory-worker
+
+# One worker per issue labelled `agent`, in a fresh runner, unattended.
+# Off unless the repo variable FACTORY_AGENTS is "on". See the factory README.
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to work on
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-worker-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  work:
+    if: vars.FACTORY_AGENTS == 'on' && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent')
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(vars.FACTORY_TIMEOUT_MINUTES || '60') }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.FACTORY_GH_TOKEN }}
+
+      - name: Git identity
+        run: |
+          git config user.name "factory-agent"
+          git config user.email "factory-agent@users.noreply.github.com"
+
+      - name: Install the agent CLI
+        if: vars.FACTORY_AGENT_CMD == ''
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Work the issue
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          AGENT_CMD: ${{ vars.FACTORY_AGENT_CMD }}
+          MODEL: ${{ vars.FACTORY_MODEL }}
+          MAX_BUDGET_USD: ${{ vars.FACTORY_MAX_BUDGET_USD || '5' }}
+        run: |
+          PROMPT="You are a factory worker running unattended in GitHub Actions on issue #$ISSUE of $REPO.
+          Follow AGENTS.md. Work on issue #$ISSUE only; it is already labelled in-progress, so don't pick another.
+          Steps: read the issue (gh issue view $ISSUE --comments), then new-feature (branch agent/$ISSUE-<slug>; a worktree is optional in CI), build, prove, ship and review-loop, then apply the merge policy.
+          Never ask questions. If you are blocked, or the work is bigger than the issue: comment on the issue with what you found, run gh issue edit $ISSUE --add-label needs-human --remove-label in-progress --remove-label agent, and stop.
+          Stop once the PR is open and the merge policy is applied. Finish with one line: the PR URL, or why you stopped."
+          export PROMPT
+          # a subscription token (claude setup-token) wins over an API key when both are set
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then unset ANTHROPIC_API_KEY; else unset CLAUDE_CODE_OAUTH_TOKEN; fi
+          if [ -z "$AGENT_CMD" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "Set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret." >&2; exit 1
+          fi
+          if [ -n "$AGENT_CMD" ]; then
+            bash -c "$AGENT_CMD"
+          else
+            claude -p "$PROMPT" --max-budget-usd "$MAX_BUDGET_USD" --dangerously-skip-permissions ${MODEL:+--model "$MODEL"}
+          fi
+
+      - name: Release the issue if the worker crashed
+        if: failure() || cancelled()
+        run: |
+          gh issue comment "$ISSUE" --body "factory-worker stopped without finishing (run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}). Labelled needs-human."
+          gh issue edit "$ISSUE" --add-label needs-human --remove-label in-progress --remove-label agent
