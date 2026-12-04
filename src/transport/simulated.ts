@@ -10,6 +10,8 @@ export interface Faults {
   delayMs?: number;
   /** Each message waits up to this much longer, so later ones can overtake it. */
   reorderMs?: number;
+  /** Chance from 0 to 1 that a message that is not lost arrives twice. */
+  duplicateRate?: number;
 }
 
 export type TraceEvent<M> = {
@@ -73,9 +75,9 @@ export class SimulatedTransport<M> implements Transport<M> {
 
   /** Replaces the current faults. `setFaults({})` turns them all off. */
   setFaults(faults: Faults): void {
-    const { dropRate = 0, delayMs = 0, reorderMs = 0 } = faults;
-    if (!(dropRate >= 0 && dropRate <= 1)) {
-      throw new RangeError(`dropRate must be from 0 to 1, got ${dropRate}`);
+    const { dropRate = 0, delayMs = 0, reorderMs = 0, duplicateRate = 0 } = faults;
+    for (const [name, rate] of Object.entries({ dropRate, duplicateRate })) {
+      if (!(rate >= 0 && rate <= 1)) throw new RangeError(`${name} must be from 0 to 1, got ${rate}`);
     }
     for (const [name, ms] of Object.entries({ delayMs, reorderMs })) {
       if (!(Number.isFinite(ms) && ms >= 0)) {
@@ -112,12 +114,18 @@ export class SimulatedTransport<M> implements Transport<M> {
       this.#record({ ...sent, type: "dropped", reason: "partition" });
       return;
     }
-    const { dropRate = 0, delayMs = 0, reorderMs = 0 } = this.#faults;
+    const { dropRate = 0, duplicateRate = 0 } = this.#faults;
     if (dropRate > 0 && this.#random() < dropRate) {
       this.#record({ ...sent, type: "dropped", reason: "fault" });
       return;
     }
+    this.#schedule(sent);
+    // A second delivery with the same id, timed like any other send.
+    if (duplicateRate > 0 && this.#random() < duplicateRate) this.#schedule({ ...sent });
+  }
 
+  #schedule(sent: Sent<M>): void {
+    const { delayMs = 0, reorderMs = 0 } = this.#faults;
     const link = linkKey(sent);
     const last = this.#lastArrival.get(link) ?? 0;
     let arrival = this.#clock.now() + LATENCY_MS + delayMs;
