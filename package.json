@@ -9,12 +9,17 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "cluster": "tsx scripts/cluster.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
   }
 }
