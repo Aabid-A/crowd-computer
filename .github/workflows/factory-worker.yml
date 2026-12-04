@@ -36,8 +36,13 @@ jobs:
 
       - name: Git identity
         run: |
-          git config user.name "factory-agent"
-          git config user.email "factory-agent@users.noreply.github.com"
+          git config user.name "Aabid-A"
+          git config user.email "200428559+Aabid-A@users.noreply.github.com"
+          # every commit keeps a Claude Co-Authored-By line, even if the agent leaves it out
+          printf '%s\n' '#!/bin/sh' \
+            "grep -qi '^Co-Authored-By: Claude' \"\$1\" || git interpret-trailers --in-place --trailer 'Co-Authored-By: Claude <noreply@anthropic.com>' \"\$1\"" \
+            > .git/hooks/prepare-commit-msg
+          chmod +x .git/hooks/prepare-commit-msg
 
       - name: Install the agent CLI
         if: vars.FACTORY_AGENT_CMD == ''
