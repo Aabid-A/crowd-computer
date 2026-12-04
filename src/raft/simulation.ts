@@ -1,5 +1,5 @@
 // Test helper: three coordinators running Raft on the simulated transport.
-import type { Message } from "../protocol/messages.js";
+import type { LogEntry, Message } from "../protocol/messages.js";
 import type { NodeId } from "../transport/transport.js";
 import { SimulatedClock } from "../transport/clock.js";
 import { seededRandom } from "../transport/random.js";
@@ -16,6 +16,19 @@ export function simulateCluster(seed: number, ids: NodeId[] = COORDINATORS) {
   const leadersByTerm = new Map<number, Set<NodeId>>();
   const rafts = new Map<NodeId, Raft>();
   const cancelTimers = new Map<NodeId, () => void>();
+  /** The longest committed prefix any coordinator has reported. */
+  const committed: LogEntry[] = [];
+  /** Committed log entries that a coordinator later held differently. */
+  const lostCommits: string[] = [];
+  const checkCommitted = (raft: Raft) => {
+    for (let i = 0; i < raft.commitIndex; i++) {
+      const entry = raft.log[i]!;
+      if (i >= committed.length) committed.push(entry);
+      else if (JSON.stringify(committed[i]) !== JSON.stringify(entry)) {
+        lostCommits.push(`${raft.id} index ${i + 1}: ${JSON.stringify(entry)}, committed ${JSON.stringify(committed[i])}`);
+      }
+    }
+  };
 
   ids.forEach((id, i) => {
     const raft = new Raft({ id, coordinators: ids, random: seededRandom(seed * 101 + i), now: 0 });
@@ -26,6 +39,7 @@ export function simulateCluster(seed: number, ids: NodeId[] = COORDINATORS) {
     const run = (out: Outbound[]) => {
       if (crashed.has(id)) return;
       for (const { to, message } of out) endpoint.send(to, message);
+      checkCommitted(raft);
       if (raft.role === "leader") {
         const leaders = leadersByTerm.get(raft.currentTerm) ?? new Set();
         leadersByTerm.set(raft.currentTerm, leaders.add(id));
@@ -43,6 +57,7 @@ export function simulateCluster(seed: number, ids: NodeId[] = COORDINATORS) {
     transport,
     rafts,
     leadersByTerm,
+    lostCommits,
     /** Stops a coordinator: it no longer receives messages or keeps time. */
     crash(id: NodeId) {
       crashed.add(id);
