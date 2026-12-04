@@ -27,7 +27,16 @@ export type TraceEvent<M> = {
 /** Omit "at" from each member of the union separately. */
 type Untimed<E> = E extends unknown ? Omit<E, "at"> : never;
 
+interface Sent<M> {
+  id: number;
+  from: NodeId;
+  to: NodeId;
+  message: M;
+}
+
 const LATENCY_MS = 1;
+
+const linkKey = ({ from, to }: { from: NodeId; to: NodeId }) => JSON.stringify([from, to]);
 
 /**
  * An in-process network. Messages arrive when the injected clock reaches their
@@ -40,6 +49,8 @@ export class SimulatedTransport<M> implements Transport<M> {
   readonly #trace: TraceEvent<M>[] = [];
   /** Latest delivery time scheduled for each sender and receiver. */
   readonly #lastArrival = new Map<string, number>();
+  /** Sends not yet due, each with the function that cancels its delivery. */
+  readonly #inFlight = new Map<Sent<M>, () => void>();
   #faults: Faults = {};
   /** Side of the partition by node. Unlisted nodes share one more side. */
   #sides = new Map<NodeId, number>();
@@ -62,12 +73,31 @@ export class SimulatedTransport<M> implements Transport<M> {
 
   /** Replaces the current faults. `setFaults({})` turns them all off. */
   setFaults(faults: Faults): void {
+    const { dropRate = 0, delayMs = 0, reorderMs = 0 } = faults;
+    if (!(dropRate >= 0 && dropRate <= 1)) {
+      throw new RangeError(`dropRate must be from 0 to 1, got ${dropRate}`);
+    }
+    for (const [name, ms] of Object.entries({ delayMs, reorderMs })) {
+      if (!(Number.isFinite(ms) && ms >= 0)) {
+        throw new RangeError(`${name} must be 0 or more and finite, got ${ms}`);
+      }
+    }
     this.#faults = { ...faults };
   }
 
-  /** Splits the network so that only nodes on the same side reach each other. */
+  /**
+   * Splits the network so that only nodes on the same side reach each other.
+   * Messages in flight between sides are lost.
+   */
   partition(...sides: NodeId[][]): void {
     this.#sides = new Map(sides.flatMap((ids, side) => ids.map((id) => [id, side])));
+    for (const [sent, cancel] of this.#inFlight) {
+      if (this.#reaches(sent.from, sent.to)) continue;
+      cancel();
+      this.#inFlight.delete(sent);
+      this.#lastArrival.delete(linkKey(sent));
+      this.#record({ ...sent, type: "dropped", reason: "partition" });
+    }
   }
 
   heal(): void {
@@ -76,7 +106,7 @@ export class SimulatedTransport<M> implements Transport<M> {
 
   #send(from: NodeId, to: NodeId, message: M): void {
     // Copied so that no two nodes share an object, as on a real network.
-    const sent = { id: this.#sends++, from, to, message: structuredClone(message) };
+    const sent: Sent<M> = { id: this.#sends++, from, to, message: structuredClone(message) };
     this.#record({ ...sent, type: "sent" });
     if (!this.#reaches(from, to)) {
       this.#record({ ...sent, type: "dropped", reason: "partition" });
@@ -88,21 +118,20 @@ export class SimulatedTransport<M> implements Transport<M> {
       return;
     }
 
-    const link = JSON.stringify([from, to]);
+    const link = linkKey(sent);
     const last = this.#lastArrival.get(link) ?? 0;
     let arrival = this.#clock.now() + LATENCY_MS + delayMs;
     if (reorderMs > 0) arrival += Math.floor(this.#random() * (reorderMs + 1));
     else arrival = Math.max(arrival, last);
     this.#lastArrival.set(link, Math.max(arrival, last));
-    this.#clock.setTimer(arrival - this.#clock.now(), () => this.#deliver(sent));
+    const cancel = this.#clock.setTimer(arrival - this.#clock.now(), () => this.#deliver(sent));
+    this.#inFlight.set(sent, cancel);
   }
 
-  #deliver(sent: { id: number; from: NodeId; to: NodeId; message: M }): void {
+  #deliver(sent: Sent<M>): void {
+    this.#inFlight.delete(sent);
     const receive = this.#nodes.get(sent.to);
-    // A partition that started while the message was in flight loses it.
-    if (!this.#reaches(sent.from, sent.to)) {
-      this.#record({ ...sent, type: "dropped", reason: "partition" });
-    } else if (!receive) {
+    if (!receive) {
       this.#record({ ...sent, type: "dropped", reason: "unknown node" });
     } else {
       this.#record({ ...sent, type: "delivered" });

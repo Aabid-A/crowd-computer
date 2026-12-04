@@ -133,6 +133,46 @@ describe("SimulatedTransport", () => {
     expect(transport.trace.at(-1)).toMatchObject({ type: "dropped", reason: "partition" });
   });
 
+  it("loses messages in flight across a partition, even if healed before they were due", () => {
+    const { clock, transport, received, send } = cluster();
+    transport.setFaults({ delayMs: 100 });
+    send("a", "b", 1);
+    send("b", "c", 2);
+    clock.advance(10);
+    transport.partition(["a"]);
+    expect(transport.trace.at(-1)).toMatchObject({ at: 10, type: "dropped", reason: "partition" });
+    clock.advance(10);
+    transport.heal();
+    transport.setFaults({});
+    send("a", "b", 3);
+
+    clock.advance(200);
+
+    expect(received).toEqual(["a>b:3@21", "b>c:2@101"]);
+    expect(transport.trace.filter((event) => event.type === "dropped")).toHaveLength(1);
+  });
+
+  it.each([
+    { dropRate: NaN },
+    { dropRate: -0.1 },
+    { dropRate: 1.1 },
+    { delayMs: NaN },
+    { delayMs: -1 },
+    { delayMs: Infinity },
+    { reorderMs: NaN },
+    { reorderMs: -1 },
+    { reorderMs: Infinity },
+  ])("rejects the invalid fault %o and keeps the current faults", (faults) => {
+    const { clock, transport, received, send } = cluster();
+    transport.setFaults({ delayMs: 5 });
+    expect(() => transport.setFaults(faults)).toThrow(RangeError);
+    send("a", "b", 1);
+
+    clock.advance(6);
+
+    expect(received).toEqual(["a>b:1@6"]);
+  });
+
   it("heals a partition: new messages arrive, lost ones stay lost", () => {
     const { clock, transport, received, send } = cluster();
     transport.partition(["a"]);
