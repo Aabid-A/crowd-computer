@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AppendEntriesRequest, AppendEntriesReply, LogEntry } from "../protocol/messages.js";
 import { seededRandom } from "../transport/random.js";
 import { Raft } from "./raft.js";
+import { MemoryStore } from "./store.js";
 import { COORDINATORS, simulateCluster } from "./simulation.js";
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -39,7 +40,7 @@ function splitCluster(seed: number) {
 
 describe("Raft log replication", () => {
   it.each(SEEDS)("commits accepted log entries and followers converge (seed %i)", (seed) => {
-    const { clock, rafts, leader, lostCommits } = electedCluster(seed);
+    const { clock, rafts, leader, violations } = electedCluster(seed);
 
     for (const command of ["one", "two", "three"]) expect(leader.accept(command)).toBe(true);
     clock.advance(1000);
@@ -47,7 +48,7 @@ describe("Raft log replication", () => {
     const term = leader.currentTerm;
     const log = ["one", "two", "three"].map((command) => ({ term, command }));
     expectConverged(rafts, log, 3);
-    expect(lostCommits).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
   it.each(SEEDS)("commits on a quorum while one follower is crashed (seed %i)", (seed) => {
@@ -72,7 +73,7 @@ describe("Raft log replication", () => {
   });
 
   it.each(SEEDS)("repairs a divergent follower log after the partition heals (seed %i)", (seed) => {
-    const { clock, transport, rafts, oldLeader, majorityLeader, lostCommits } = splitCluster(seed);
+    const { clock, transport, rafts, oldLeader, majorityLeader, violations } = splitCluster(seed);
 
     transport.heal();
     clock.advance(1000);
@@ -80,11 +81,11 @@ describe("Raft log replication", () => {
     expect(oldLeader.role).toBe("follower");
     expect(majorityLeader.log.map((entry) => entry.command)).toEqual(["before", "majority"]);
     expectConverged(rafts, [...majorityLeader.log], 2);
-    expect(lostCommits).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
   it.each(SEEDS)("never loses a committed log entry with lost and reordered messages (seed %i)", (seed) => {
-    const { clock, transport, rafts, leaders, lostCommits } = simulateCluster(seed);
+    const { clock, transport, rafts, leaders, violations } = simulateCluster(seed);
     transport.setFaults({ dropRate: 0.3, reorderMs: 40 });
     for (let i = 0; i < 30; i++) {
       clock.advance(200);
@@ -99,7 +100,7 @@ describe("Raft log replication", () => {
 
     expect(leader!.commitIndex).toBe(leader!.log.length);
     expectConverged(rafts, [...leader!.log], leader!.log.length);
-    expect(lostCommits).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
   it("replays identically from the same seed", () => {
@@ -118,7 +119,7 @@ describe("Raft log replication", () => {
 });
 
 describe("Raft log replication messages", () => {
-  const raft = () => new Raft({ id: "a", coordinators: COORDINATORS, random: seededRandom(1), now: 0 });
+  const raft = () => new Raft({ id: "a", coordinators: COORDINATORS, random: seededRandom(1), store: new MemoryStore(), now: 0 });
 
   const appendEntries = (fields: Partial<AppendEntriesRequest>): AppendEntriesRequest => ({
     type: "append-entries-request",

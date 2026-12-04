@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seededRandom } from "../transport/random.js";
 import { Raft } from "./raft.js";
+import { MemoryStore } from "./store.js";
 import { COORDINATORS, simulateCluster } from "./simulation.js";
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -101,7 +102,7 @@ describe("Raft election", () => {
 });
 
 describe("Raft messages", () => {
-  const raft = () => new Raft({ id: "a", coordinators: COORDINATORS, random: seededRandom(1), now: 0 });
+  const raft = () => new Raft({ id: "a", coordinators: COORDINATORS, random: seededRandom(1), store: new MemoryStore(), now: 0 });
 
   it("ignores a message from an unknown id", () => {
     const node = raft();

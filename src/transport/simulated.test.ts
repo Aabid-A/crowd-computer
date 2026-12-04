@@ -99,6 +99,21 @@ describe("SimulatedTransport", () => {
     expect([...order].sort((x, y) => x - y)).toEqual(sent);
   });
 
+  it("duplicates messages on command, with the same id, until told to stop", () => {
+    const { clock, transport, received, send } = cluster();
+    transport.setFaults({ duplicateRate: 1 });
+    send("a", "b", 1);
+    transport.setFaults({});
+    send("a", "b", 2);
+
+    clock.advance(1);
+
+    expect(received).toEqual(["a>b:1@1", "a>b:1@1", "a>b:2@1"]);
+    const deliveries = transport.trace.filter((event) => event.type === "delivered").map((event) => event.id);
+    expect(deliveries).toEqual([0, 0, 1]);
+    expect(() => transport.setFaults({ duplicateRate: 2 })).toThrow("duplicateRate");
+  });
+
   it("partitions the network: only nodes on the same side reach each other", () => {
     const { clock, transport, received, send } = cluster();
     transport.partition(["a"], ["b", "c"]);

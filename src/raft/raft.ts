@@ -11,6 +11,7 @@ import type {
 } from "../protocol/messages.js";
 import type { NodeId } from "../transport/transport.js";
 import type { Random } from "../transport/random.js";
+import type { PersistentState, Store } from "./store.js";
 
 export type Role = "follower" | "candidate" | "leader";
 
@@ -35,6 +36,8 @@ export interface RaftOptions {
   /** Every coordinator in the cluster, this one included. */
   coordinators: NodeId[];
   random: Random;
+  /** Holds term, vote and log across restarts. A restarted coordinator passes the same one. */
+  store: Store;
   /** The time the coordinator starts, from the caller's clock. */
   now: number;
   timing?: Timing;
@@ -46,11 +49,16 @@ export class Raft {
   readonly #quorum: number;
   readonly #random: Random;
   readonly #timing: Timing;
+  readonly #store: Store;
 
   // Figure 2 state, on all coordinators. Read it through the getters below.
+  // The first three are persistent: saved to the store before any message
+  // that depends on them goes out, and loaded from it on a restart.
   #currentTerm = 0;
   #votedFor: NodeId | null = null;
   readonly #log: LogEntry[] = [];
+  /** Whether the persistent state changed since it was last saved. */
+  #unsaved = false;
   #commitIndex = 0;
 
   #role: Role = "follower";
@@ -62,13 +70,20 @@ export class Raft {
   #nextIndex = new Map<NodeId, number>();
   #matchIndex = new Map<NodeId, number>();
 
-  constructor({ id, coordinators, random, now, timing = DEFAULT_TIMING }: RaftOptions) {
+  constructor({ id, coordinators, random, store, now, timing = DEFAULT_TIMING }: RaftOptions) {
     if (!coordinators.includes(id)) throw new Error(`${id} is not one of the coordinators`);
     this.id = id;
     this.#otherCoordinators = coordinators.filter((other) => other !== id);
     this.#quorum = Math.floor(coordinators.length / 2) + 1;
     this.#random = random;
     this.#timing = timing;
+    this.#store = store;
+    const saved = store.load();
+    if (saved) {
+      this.#currentTerm = saved.currentTerm;
+      this.#votedFor = saved.votedFor;
+      this.#log.push(...saved.log);
+    }
     this.#deadline = this.#electionDeadline(now);
   }
 
@@ -119,7 +134,9 @@ export class Raft {
    */
   accept(command: unknown): boolean {
     if (this.#role !== "leader") return false;
+    // Saved before the leader counts its own copy towards a quorum.
     this.#log.push({ term: this.#currentTerm, command });
+    this.#save();
     this.#advanceCommit();
     return true;
   }
@@ -127,10 +144,26 @@ export class Raft {
   /** Call when the time reaches `deadline`. */
   tick(now: number): Outbound[] {
     if (now < this.#deadline) return [];
-    return this.#role === "leader" ? this.#heartbeats(now) : this.#standForElection(now);
+    return this.#saved(this.#role === "leader" ? this.#heartbeats(now) : this.#standForElection(now));
   }
 
   receive(now: number, message: Message): Outbound[] {
+    return this.#saved(this.#receive(now, message));
+  }
+
+  /** Saves the persistent state if it changed, then lets `out` be sent. */
+  #saved(out: Outbound[]): Outbound[] {
+    if (this.#unsaved) this.#save();
+    return out;
+  }
+
+  #save(): void {
+    const state: PersistentState = { currentTerm: this.#currentTerm, votedFor: this.#votedFor, log: this.#log };
+    this.#store.save(state);
+    this.#unsaved = false;
+  }
+
+  #receive(now: number, message: Message): Outbound[] {
     // `from` is only checked as non-empty on the wire, so trust it no further
     // than naming one of the known coordinators.
     if (!this.#otherCoordinators.includes(message.from)) return [];
@@ -152,6 +185,7 @@ export class Raft {
     this.#currentTerm += 1;
     this.#role = "candidate";
     this.#votedFor = this.id;
+    this.#unsaved = true;
     this.#leaderId = null;
     this.#votes = new Set([this.id]);
     this.#deadline = this.#electionDeadline(now);
@@ -175,6 +209,7 @@ export class Raft {
       upToDate;
     if (voteGranted) {
       this.#votedFor = request.from;
+      this.#unsaved = true;
       this.#deadline = this.#electionDeadline(now);
     }
     const reply: VoteReply = { type: "vote-reply", term: this.#currentTerm, from: this.id, voteGranted };
@@ -274,6 +309,7 @@ export class Raft {
       // must not drop log entries a later request appended.
       if (index <= this.lastLogIndex) this.#log.length = index - 1;
       this.#log.push(entry);
+      this.#unsaved = true;
     });
     const lastNewIndex = request.prevLogIndex + request.entries.length;
     if (request.leaderCommit > this.#commitIndex) {
@@ -291,6 +327,7 @@ export class Raft {
     if (this.#role === "leader") this.#deadline = this.#electionDeadline(now);
     this.#currentTerm = term;
     this.#votedFor = null;
+    this.#unsaved = true;
     this.#role = "follower";
     this.#leaderId = null;
   }
