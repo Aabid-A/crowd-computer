@@ -114,12 +114,20 @@ describe("Raft messages", () => {
 
   it("refuses a vote to a candidate whose log is behind", () => {
     const node = raft();
-    node.log.push({ term: 1, command: null });
+    node.receive(0, {
+      type: "append-entries-request",
+      term: 1,
+      from: "b",
+      prevLogIndex: 0,
+      prevLogTerm: 0,
+      entries: [{ term: 1, command: null }],
+      leaderCommit: 0,
+    });
 
-    const out = node.receive(0, { type: "vote-request", term: 2, from: "b", lastLogIndex: 0, lastLogTerm: 0 });
+    const out = node.receive(0, { type: "vote-request", term: 2, from: "c", lastLogIndex: 0, lastLogTerm: 0 });
 
     expect(out).toEqual([
-      { to: "b", message: { type: "vote-reply", term: 2, from: "a", voteGranted: false } },
+      { to: "c", message: { type: "vote-reply", term: 2, from: "a", voteGranted: false } },
     ]);
     expect(node.votedFor).toBeNull();
   });
