@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "./messages.js";
-import { parseMessage } from "./parse.js";
+import { parseCommand, parseCoordinatorReply, parseMessage, parseWorkerMessage } from "./parse.js";
 
 const voteRequest = {
   type: "vote-request",
@@ -155,5 +155,44 @@ describe("append-entries-reply", () => {
     rejects({ ...appendFailure, success: true }, "missing field: matchIndex");
     rejects({ ...appendFailure, matchIndex: 6 }, "unknown field: matchIndex");
     rejects({ ...appendSuccess, matchIndex: -1 }, "matchIndex must be an integer of at least 0");
+  });
+});
+
+const job = { id: "j", width: 256, height: 256, tileSize: 32, centerX: -0.5, centerY: 0, pixelSize: 0.01, maxIterations: 255 };
+
+describe("worker messages", () => {
+  it("accepts a heartbeat and a result", () => {
+    expect(parseWorkerMessage({ type: "heartbeat" })).toEqual({ ok: true, message: { type: "heartbeat" } });
+    const result = { type: "result", job: "j", tile: 3, iterations: [0, 5, 1000] };
+    expect(parseWorkerMessage(result)).toEqual({ ok: true, message: result });
+  });
+
+  it.each([
+    [{ type: "heartbeat", from: "a" }, "unknown field: from"],
+    [{ type: "vote-request", term: 9, from: "b", lastLogIndex: 0, lastLogTerm: 0 }, "unknown message type"],
+    [{ type: "result", job: "j", tile: 0, iterations: [1001] }, "iterations must be integers from 0 to 1000"],
+    [{ type: "result", job: "j", tile: 0, iterations: Array(4097).fill(0) }, "iterations must be a list of at most 4096 integers"],
+    [{ type: "result", job: "", tile: 0, iterations: [] }, "job must be a non-empty string of at most 64 characters"],
+  ])("rejects %j", (value, error) => {
+    expect(parseWorkerMessage(value)).toEqual({ ok: false, error });
+  });
+
+  it("accepts an assign and a leader hint from a coordinator", () => {
+    expect(parseCoordinatorReply({ type: "assign", job, tile: 0 })).toEqual({ ok: true, message: { type: "assign", job, tile: 0 } });
+    expect(parseCoordinatorReply({ type: "leader", leader: null })).toEqual({ ok: true, message: { type: "leader", leader: null } });
+    expect(parseCoordinatorReply({ type: "assign", job: { ...job, tileSize: 65 }, tile: 0 })).toEqual({
+      ok: false,
+      error: "job: tileSize must be an integer from 1 to 64",
+    });
+  });
+});
+
+describe("log entry commands", () => {
+  it("reads a job and a tile result, and nothing else", () => {
+    expect(parseCommand({ type: "job", job })).toEqual({ ok: true, message: { type: "job", job } });
+    const tile = { type: "tile-result", job: "j", tile: 1, worker: "w1", iterations: [2] };
+    expect(parseCommand(tile)).toEqual({ ok: true, message: tile });
+    expect(parseCommand({ elected: "a", term: 3 })).toEqual({ ok: false, error: "unknown command type" });
+    expect(parseCommand({ type: "job", job: { ...job, pixelSize: 0 } })).toEqual({ ok: false, error: "job: pixelSize must be above 0" });
   });
 });
