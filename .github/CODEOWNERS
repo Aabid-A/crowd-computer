@@ -6,11 +6,11 @@
 
 /src/protocol/       @Aabid-A
 /src/raft/           @Aabid-A
+/.github/            @Aabid-A
+/scripts/check.sh    @Aabid-A
+/AGENTS.md           @Aabid-A
 
 # Other candidates, not enabled:
 # /migrations/         @your-username
 # /db/schema*          @your-username
 # /api/                @your-username
-# /.github/            @your-username
-# /scripts/check.sh    @your-username
-# /AGENTS.md           @your-username
