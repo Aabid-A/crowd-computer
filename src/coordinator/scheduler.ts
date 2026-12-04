@@ -78,16 +78,19 @@ export class Scheduler {
   }
 
   /**
-   * A tile result from a worker, on the leader. A result that fits a tile
-   * still unfinished is proposed for the log once; the worker may take
-   * another tile. Which worker sent it stays with the result.
+   * A tile result from a worker, on the leader. A result from the worker
+   * holding the tile's live lease, that fits the tile, is proposed for the
+   * log once; the worker may take another tile. Which worker sent it stays
+   * with the result.
    */
   result(now: number, worker: NodeId, job: string, tile: number, iterations: number[]): SchedulerAction[] {
     this.expire(now);
     const state = this.#jobs.get(job);
     if (!state || state.results.has(tile) || !fitsTile(state.spec, tile, iterations)) return [];
     const key = tileKey(job, tile);
-    if (this.#leases.get(key)?.proposed) return [];
+    const lease = this.#leases.get(key);
+    // Only the worker holding the tile's live lease may answer for it.
+    if (!lease || lease.worker !== worker || lease.proposed) return [];
     // Until it commits the tile stays leased, so no one else is sent it.
     this.#leases.set(key, { job, tile, worker, expiresAt: now + this.#leaseMs, proposed: true });
     const command: TileResultCommand = { type: "tile-result", job, tile, worker, iterations };

@@ -46,6 +46,15 @@ describe("scheduler", () => {
     expect(s.result(20, "w2", "j", tile!, computeTile(JOB, tile!))).toEqual([]);
   });
 
+  it("accepts a result only from the worker holding the tile's live lease", () => {
+    const s = scheduler();
+    const [tile] = assigned(s.heartbeat(0, "honest"));
+    expect(s.result(1, "attacker", "j", tile!, computeTile(JOB, tile!))).toEqual([]);
+    const unleased = tile === 0 ? 1 : 0;
+    expect(s.result(1, "stranger", "j", unleased, computeTile(JOB, unleased))).toEqual([]);
+    expect(s.result(1000, "honest", "j", tile!, computeTile(JOB, tile!))).toEqual([]);
+  });
+
   it("ignores results that do not fit the tile or name an unknown job", () => {
     const s = scheduler();
     expect(s.result(0, "w1", "j", 0, [1, 2, 3])).toEqual([]);
