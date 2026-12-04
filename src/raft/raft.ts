@@ -41,7 +41,7 @@ export interface RaftOptions {
 
 export class Raft {
   readonly id: NodeId;
-  readonly #peers: NodeId[];
+  readonly #otherCoordinators: NodeId[];
   readonly #quorum: number;
   readonly #random: Random;
   readonly #timing: Timing;
@@ -63,7 +63,7 @@ export class Raft {
   constructor({ id, coordinators, random, now, timing = DEFAULT_TIMING }: RaftOptions) {
     if (!coordinators.includes(id)) throw new Error(`${id} is not one of the coordinators`);
     this.id = id;
-    this.#peers = coordinators.filter((other) => other !== id);
+    this.#otherCoordinators = coordinators.filter((other) => other !== id);
     this.#quorum = Math.floor(coordinators.length / 2) + 1;
     this.#random = random;
     this.#timing = timing;
@@ -87,7 +87,7 @@ export class Raft {
   receive(now: number, message: Message): Outbound[] {
     // `from` is only checked as non-empty on the wire, so trust it no further
     // than naming one of the known coordinators.
-    if (!this.#peers.includes(message.from)) return [];
+    if (!this.#otherCoordinators.includes(message.from)) return [];
     if (message.term > this.currentTerm) this.#stepDown(now, message.term);
 
     switch (message.type) {
@@ -198,6 +198,6 @@ export class Raft {
   }
 
   #broadcast(message: Message): Outbound[] {
-    return this.#peers.map((to) => ({ to, message }));
+    return this.#otherCoordinators.map((to) => ({ to, message }));
   }
 }

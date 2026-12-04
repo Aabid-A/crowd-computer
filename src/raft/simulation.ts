@@ -15,23 +15,24 @@ export function simulateCluster(seed: number, ids: NodeId[] = COORDINATORS) {
   /** Every coordinator that has been leader, by term. */
   const leadersByTerm = new Map<number, Set<NodeId>>();
   const rafts = new Map<NodeId, Raft>();
+  const cancelTimers = new Map<NodeId, () => void>();
 
   ids.forEach((id, i) => {
     const raft = new Raft({ id, coordinators: ids, random: seededRandom(seed * 101 + i), now: 0 });
     rafts.set(id, raft);
-    let cancelTimer = () => {};
     const endpoint = transport.join(id, (_from, message) => {
       if (!crashed.has(id)) run(raft.receive(clock.now(), message));
     });
     const run = (out: Outbound[]) => {
+      if (crashed.has(id)) return;
       for (const { to, message } of out) endpoint.send(to, message);
       if (raft.role === "leader") {
         const leaders = leadersByTerm.get(raft.currentTerm) ?? new Set();
         leadersByTerm.set(raft.currentTerm, leaders.add(id));
       }
-      cancelTimer();
-      if (crashed.has(id)) return;
-      cancelTimer = clock.setTimer(raft.deadline - clock.now(), () => run(raft.tick(clock.now())));
+      cancelTimers.get(id)?.();
+      const cancel = clock.setTimer(raft.deadline - clock.now(), () => run(raft.tick(clock.now())));
+      cancelTimers.set(id, cancel);
     };
     run([]);
   });
@@ -45,6 +46,7 @@ export function simulateCluster(seed: number, ids: NodeId[] = COORDINATORS) {
     /** Stops a coordinator: it no longer receives messages or keeps time. */
     crash(id: NodeId) {
       crashed.add(id);
+      cancelTimers.get(id)?.();
     },
     /** Live coordinators that think they lead, in the highest term first. */
     leaders: () =>

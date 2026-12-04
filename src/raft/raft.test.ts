@@ -55,6 +55,19 @@ describe("Raft election", () => {
     expectOneLeaderPerTerm(leadersByTerm);
   });
 
+  it.each(SEEDS)("a crashed coordinator sends nothing after the crash (seed %i)", (seed) => {
+    const { clock, transport, crash, leader } = electedCluster(seed);
+    const crashedAt = clock.now();
+
+    crash(leader.id);
+    clock.advance(1000);
+
+    const late = transport.trace.filter(
+      (event) => event.type === "sent" && event.from === leader.id && event.at >= crashedAt,
+    );
+    expect(late).toEqual([]);
+  });
+
   it.each(SEEDS)("elects a new leader when the leader is partitioned away (seed %i)", (seed) => {
     const { clock, transport, rafts, leader, leaders, leadersByTerm } = electedCluster(seed);
     const others = COORDINATORS.filter((id) => id !== leader.id);
