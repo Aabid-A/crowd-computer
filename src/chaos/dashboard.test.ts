@@ -101,7 +101,9 @@ describe("dashboard bridge", () => {
     await new Promise((done) => ws.once("open", done));
     ws.send(JSON.stringify({ id: 1, command: { type: "speed", scale: 0.5 } }));
     ws.send(JSON.stringify({ id: 2, command: { type: "speed", scale: 5 } }));
-    await expect.poll(() => messages.filter((m) => m.type === "reply").length).toBe(2);
+    ws.send("null");
+    ws.send("[1]x");
+    await expect.poll(() => messages.filter((m) => m.type === "reply").length).toBe(4);
     ws.close();
 
     expect(messages.slice(0, 2).map((m) => m.type)).toEqual(["tile", "status"]);
@@ -111,6 +113,9 @@ describe("dashboard bridge", () => {
     const reply = (id: number) => messages.find((m) => m.type === "reply" && m.id === id);
     expect(reply(1)).toEqual({ type: "reply", id: 1, reply: { ok: true, did: "speed" } });
     expect(reply(2)).toMatchObject({ type: "reply", id: 2, reply: { ok: false } });
+    // Malformed requests get a plain error, not a stack trace.
+    const errors = messages.flatMap((m) => (m.type === "reply" && m.id === 0 && !m.reply.ok ? [m.reply.error] : []));
+    expect(errors.sort()).toEqual(["a request must be an object", "not JSON"]);
   });
 
   it("refuses a WebSocket from another site or without the token", async () => {
