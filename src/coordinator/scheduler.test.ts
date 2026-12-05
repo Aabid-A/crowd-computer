@@ -108,11 +108,10 @@ describe("scheduler", () => {
     expect(s.commit({ ...result(0), iterations: [1] })).toEqual([]);
   });
 
-  it("applies each committed tile once, catches its rejected workers, and reports the finished frame", () => {
+  it("applies each committed tile once and reports the finished frame", () => {
     const s = scheduler();
     expect(s.commit({ type: "job", job: JOB })).toEqual([]);
-    expect(s.commit(result(0, ["w1", "w2"], ["liar"]))[0]).toMatchObject({ type: "tile-done", tile: 0, done: 1, total: 2 });
-    expect(s.liars).toEqual(["liar"]);
+    expect(s.commit(result(0, ["w1", "w2"], ["liar"]))[0]).toMatchObject({ type: "tile-done", tile: 0, rejected: ["liar"], done: 1, total: 2 });
     expect(s.commit(result(0, ["w3", "w4"]))).toEqual([]);
     const events = s.commit(result(1));
     expect(events.map((e) => e.type)).toEqual(["tile-done", "frame-done"]);

@@ -21,8 +21,8 @@ export interface WorkerOptions {
   clock: Clock;
   random: Random;
   heartbeatMs?: number;
-  /** How long a tile takes before its result is sent. 0 by default. */
-  computeMs?: number;
+  /** How long a tile takes before its result is sent, or a function giving it per tile. 0 by default. */
+  computeMs?: number | (() => number);
   /** Computes a tile. Replace it to make a worker that returns wrong results. */
   compute?: (job: JobSpec, tile: number) => number[];
   /** Called with each tile the worker finishes. */
@@ -78,7 +78,7 @@ export function startWorker({
         return;
       case "assign": {
         const { job, tile } = message;
-        later(computeMs, () => {
+        later(typeof computeMs === "number" ? computeMs : computeMs(), () => {
           endpoint.send(target, { type: "result", job: job.id, tile, iterations: compute(job, tile) });
           onTile?.(job, tile);
         });

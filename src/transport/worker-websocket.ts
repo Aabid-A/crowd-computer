@@ -71,17 +71,23 @@ export class WorkerListener implements Transport<WorkerChannelMessage> {
 export class WorkerConnector implements Transport<WorkerChannelMessage> {
   readonly #addresses: Readonly<Record<NodeId, string>>;
   readonly #sockets = new Map<NodeId, WebSocket>();
+  readonly #reaches: (from: NodeId, to: NodeId) => boolean;
 
-  /** `addresses` maps each coordinator id to its worker address. */
-  constructor(addresses: Readonly<Record<NodeId, string>>) {
+  /**
+   * `addresses` maps each coordinator id to its worker address. `reaches`
+   * says whether a message may pass between the worker and a coordinator; a
+   * chaos partition. Everything does by default.
+   */
+  constructor(addresses: Readonly<Record<NodeId, string>>, reaches: (from: NodeId, to: NodeId) => boolean = () => true) {
     this.#addresses = addresses;
+    this.#reaches = reaches;
   }
 
-  join(_id: NodeId, receive: Receive<CoordinatorReply>): Endpoint<WorkerMessage> {
+  join(id: NodeId, receive: Receive<CoordinatorReply>): Endpoint<WorkerMessage> {
     return {
       send: (to, message) => {
         const url = this.#addresses[to];
-        if (!url) return;
+        if (!url || !this.#reaches(id, to)) return;
         const socket = this.#sockets.get(to);
         if (socket?.readyState === WebSocket.OPEN) return socket.send(JSON.stringify(message));
         if (socket?.readyState === WebSocket.CONNECTING) return;
@@ -89,7 +95,7 @@ export class WorkerConnector implements Transport<WorkerChannelMessage> {
         opened.on("error", () => {});
         opened.on("message", (data) => {
           const reply = decode(data, parseCoordinatorReply);
-          if (reply !== undefined) receive(to, reply);
+          if (reply !== undefined && this.#reaches(to, id)) receive(to, reply);
         });
         this.#sockets.set(to, opened);
       },

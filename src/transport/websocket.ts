@@ -15,7 +15,11 @@ export interface WebSocketTransportOptions<M> {
   token: string;
   /** Called if a node cannot listen, such as on a busy port. */
   onListenError: (id: NodeId, address: string, error: Error) => void;
+  /** Whether a message from one node may reach another; a chaos partition. Everything does by default. */
+  reaches?: (from: NodeId, to: NodeId) => boolean;
 }
+
+const everywhere = () => true;
 
 /** Frames larger than this close the connection. */
 export const MAX_FRAME_BYTES = 1024 * 1024;
@@ -30,10 +34,12 @@ export class WebSocketTransport<M> implements Transport<M> {
   readonly #parse: (value: unknown) => M | undefined;
   readonly #token: Buffer;
   readonly #onListenError: WebSocketTransportOptions<M>["onListenError"];
+  readonly #reaches: (from: NodeId, to: NodeId) => boolean;
   readonly #listeners: WebSocketServer[] = [];
   readonly #sockets = new Set<WebSocket>();
 
-  constructor({ addresses, parse, token, onListenError }: WebSocketTransportOptions<M>) {
+  constructor({ addresses, parse, token, onListenError, reaches = everywhere }: WebSocketTransportOptions<M>) {
+    this.#reaches = reaches;
     this.#addresses = addresses;
     this.#parse = parse;
     this.#token = Buffer.from(token);
@@ -53,7 +59,7 @@ export class WebSocketTransport<M> implements Transport<M> {
     return {
       send: (to, message) => {
         const url = this.#addresses[to];
-        if (!url || to === id) return;
+        if (!url || to === id || !this.#reaches(id, to)) return;
         let socket = outgoing.get(to);
         if (!socket || socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) {
           socket = this.#track(new WebSocket(url, { maxPayload: MAX_FRAME_BYTES }));
@@ -92,7 +98,7 @@ export class WebSocketTransport<M> implements Transport<M> {
         return;
       }
       const message = this.#parse(value);
-      if (message !== undefined) receive(from, message);
+      if (message !== undefined && this.#reaches(from, self)) receive(from, message);
     });
   }
 

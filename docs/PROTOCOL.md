@@ -117,8 +117,10 @@ Workers may return wrong results, so the leader proposes a `tile-result` only
 once two results from distinct workers are byte-equal. Until then it leases the
 tile to more workers, picking which tiles a worker double-checks at random. A
 worker whose result disagrees with the agreed one is named in `rejected`, and
-the leader gives it no more tiles. Results waiting for a match live on the
-leader only; a new leader starts the tile's check again.
+the leader that caught it gives it no more tiles. Results waiting for a match
+and caught workers live on the leader only, because each coordinator names
+its worker connections itself; a new leader starts the tile's check again and
+catches liars afresh.
 
 This assumes most workers are honest. Liars that agree with each other, by
 returning the same wrong result, can get a wrong tile committed: verification

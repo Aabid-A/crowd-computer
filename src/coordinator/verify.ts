@@ -68,7 +68,7 @@ export class Verifier {
     return options[Math.floor(this.#random() * options.length)]!;
   }
 
-  /** Marks workers as caught lying, as when a committed tile result rejects them. */
+  /** Marks workers as caught lying. */
   catch(workers: readonly NodeId[]): void {
     for (const worker of workers) this.#caught.add(worker);
   }
