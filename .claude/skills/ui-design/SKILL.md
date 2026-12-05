@@ -11,8 +11,24 @@ where the project has no convention.
 
 ## Taste
 
-> Crowd Computer: left at the factory default on purpose. The style mode and main
-> references are set when the dashboard starts.
+> **Crowd Computer: mission control.** Dark, technical, calm: a control-room
+> screen someone watches for minutes, not a landing page. Mode B (cinematic
+> dark), adapted:
+> - Dark only (it is a control-room screen); no light theme. Background
+>   near-black `#0a0a0b`, panels one step up, hairlines instead of shadows.
+> - Ink warm off-white `#f1efec`; muted text 50-60% ink.
+> - Labels, ids, terms, counts and timings in JetBrains Mono (or IBM Plex Mono);
+>   headings in a tight sans (Inter Tight). Tabular numbers.
+> - One accent, lime `#c6f35c`, for what is live and healthy: the leader, a
+>   fresh heartbeat, a verified tile. Red `#b3121b` only for faults (killed,
+>   partitioned, liar), never decoration. Status never by colour alone: pair it
+>   with a label or shape.
+> - Motion explains state only (a heartbeat pulse, a tile filling in) and
+>   follows the speed slider; respect `prefers-reduced-motion`.
+> - No hero, gradients, glow or 3D. Dense but aligned to the 4px grid.
+> - References: fastshot (dark, sleek, light weight: palette and type) and
+>   vante-ribbon-hero (dark, technical: labels and data styling only, not its
+>   three.js). See `design-references/sites/`.
 
 Lives in `design-references/STYLE.md` (principles plus two modes: quiet light
 and cinematic dark). Before UI work:

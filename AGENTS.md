@@ -164,8 +164,10 @@ and ask before it removes comments or tests.
 - GitHub ruleset: "factory: protect main", set up by the factory's
   `github/setup.sh`. Check it with `gh api repos/Aabid-A/crowd-computer/rulesets`.
 
-- Style mode: not chosen yet; set when the dashboard starts.
-- Main references: not chosen yet; set when the dashboard starts.
+- Style mode: B cinematic dark, adapted as a mission-control screen (dark only).
+  Details in the Taste section of `.claude/skills/ui-design/SKILL.md`.
+- Main references: fastshot (palette, type), vante-ribbon-hero (technical
+  labels only); see `design-references/INDEX.md`.
 
 ## Checks in this repo
 
