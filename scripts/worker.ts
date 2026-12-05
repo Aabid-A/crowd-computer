@@ -11,9 +11,7 @@ import { computeTile } from "../src/jobs/mandelbrot.js";
 import { seededRandom } from "../src/transport/random.js";
 import { WorkerConnector } from "../src/transport/worker-websocket.js";
 import { startWorker } from "../src/worker/worker.js";
-import { WORKER_ADDRESSES } from "./addresses.js";
-
-const STATUS_EVERY_MS = 500;
+import { STATUS_EVERY_MS, WORKER_ADDRESSES } from "./addresses.js";
 
 const name = process.argv[2] ?? `worker-${process.pid}`;
 let msPerTile = Number(process.argv[3] ?? 0);

@@ -4,3 +4,5 @@ export const ADDRESSES = { a: "ws://127.0.0.1:4101", b: "ws://127.0.0.1:4102", c
 export const WORKER_ADDRESSES = { a: "ws://127.0.0.1:4201", b: "ws://127.0.0.1:4202", c: "ws://127.0.0.1:4203" };
 /** The cluster's control socket, for `npm run chaos` and the dashboard; see src/chaos/control.ts. */
 export const CONTROL_SOCKET = new URL("../.data/control.sock", import.meta.url).pathname;
+/** How often each node started by scripts/cluster.ts reports its state, for `chaos status`. */
+export const STATUS_EVERY_MS = 500;

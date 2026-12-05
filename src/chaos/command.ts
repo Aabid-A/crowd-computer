@@ -70,14 +70,15 @@ export function parseChaosArgs(args: readonly string[]): Parsed<ChaosCommand> {
 export function parseChaosCommand(value: unknown): Parsed<ChaosCommand> {
   if (typeof value !== "object" || value === null) return { ok: false, error: "a command must be an object" };
   const command = value as Record<string, unknown>;
+  const { node, worker, ms, on } = command;
   const words = (): string[] | undefined => {
     switch (command["type"]) {
       case "kill":
-        return ["kill", String(command["node"])];
+        return typeof node === "string" ? ["kill", node] : undefined;
       case "slow":
-        return ["slow", String(command["worker"]), String(command["ms"])];
+        return typeof worker === "string" && typeof ms === "number" ? ["slow", worker, String(ms)] : undefined;
       case "lie":
-        return typeof command["on"] === "boolean" ? ["lie", String(command["worker"]), command["on"] ? "on" : "off"] : undefined;
+        return typeof worker === "string" && typeof on === "boolean" ? ["lie", worker, on ? "on" : "off"] : undefined;
       case "partition": {
         const groups = command["groups"];
         if (!Array.isArray(groups) || !groups.every((group) => Array.isArray(group) && group.every((name) => typeof name === "string" && NAME.test(name)))) return undefined;

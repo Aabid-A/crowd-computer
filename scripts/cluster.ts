@@ -21,7 +21,7 @@ import { writePng } from "../src/coordinator/frame-image.js";
 import { startCoordinator } from "../src/coordinator/node.js";
 import { assembleFrame, shade, tileCount } from "../src/jobs/mandelbrot.js";
 import type { JobSpec } from "../src/protocol/messages.js";
-import { ADDRESSES, CONTROL_SOCKET, WORKER_ADDRESSES } from "./addresses.js";
+import { ADDRESSES, CONTROL_SOCKET, STATUS_EVERY_MS, WORKER_ADDRESSES } from "./addresses.js";
 
 const DATA_DIR = fileURLToPath(new URL("../.data/", import.meta.url));
 const RESTART_AFTER_MS = 2000;
@@ -41,9 +41,6 @@ const JOB: JobSpec = {
 };
 /** Carries the per-run secret from this script to its coordinators. Never written anywhere. */
 const TOKEN_VARIABLE = "CLUSTER_TOKEN";
-/** How often each node reports its state to this script, for `chaos status`. */
-const STATUS_EVERY_MS = 500;
-
 const id = process.argv[2];
 if (id) runCoordinator(id);
 else runCluster();
