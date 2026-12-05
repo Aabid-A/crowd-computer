@@ -53,7 +53,7 @@ A log entry is an object with two fields:
 | Field | Value |
 |---|---|
 | `term` | term the log entry was created in, 1 or more |
-| `command` | any JSON value. Its contents are not defined yet |
+| `command` | any JSON value. The commands coordinators act on are under "Log entry commands" |
 
 Log entry terms never decrease along the list. The first is at least
 `prevLogTerm`, and none is above the message's `term`.
@@ -68,6 +68,120 @@ Log entry terms never decrease along the list. The first is at least
 Replies can arrive late or out of order, so `matchIndex` tells the leader which
 request succeeded.
 
+## Log entry commands
+
+Raft carries any JSON value as a command. Coordinators apply the commands
+below once they commit, in log order, and skip any other value. Leases,
+assignments and which workers are alive are not in the log: they live on the
+leader only, so a new leader rebuilds the job from committed log entries and
+leases its unfinished tiles again.
+
+### `job`
+
+A job to render. Its id is unique: a second `job` command with the same id is
+skipped, so submitting a job again is safe.
+
+| Field | Value |
+|---|---|
+| `job` | a job description, below |
+
+A job description has these fields. Coordinates are those of the complex plane.
+
+| Field | Value |
+|---|---|
+| `id` | non-empty string of at most 64 characters |
+| `width`, `height` | the frame's size in pixels, 1 to 4096 |
+| `tileSize` | the side of a square tile in pixels, 1 to 64. Tiles at the right and bottom edges may be smaller |
+| `centerX`, `centerY` | the point at the centre of the frame, finite numbers |
+| `pixelSize` | the width of one pixel, a finite number above 0 |
+| `maxIterations` | 1 to 1000 |
+
+Tiles are numbered from 0 in rows, left to right and top to bottom.
+
+### `tile-result`
+
+A tile's verified iteration counts. A result for a tile that already has one,
+or for an unknown job, is skipped.
+
+| Field | Value |
+|---|---|
+| `job` | the job's id |
+| `tile` | the tile's number |
+| `workers` | the ids, as the leader knew them, of the workers whose results agreed: 2 to 16 distinct ids |
+| `rejected` | the ids of workers whose results for this tile disagreed with `iterations`: up to 16 distinct ids, none in `workers` |
+| `iterations` | the tile's iteration counts, row by row, each 0 to `maxIterations` |
+
+#### Verification
+
+Workers may return wrong results, so the leader proposes a `tile-result` only
+once two results from distinct workers are byte-equal. Until then it leases the
+tile to more workers, picking which tiles a worker double-checks at random. A
+worker whose result disagrees with the agreed one is named in `rejected`, and
+the leader that caught it gives it no more tiles. Results waiting for a match
+and caught workers live on the leader only, because each coordinator names
+its worker connections itself; a new leader starts the tile's check again and
+catches liars afresh.
+
+This assumes most workers are honest. Liars that agree with each other, by
+returning the same wrong result, can get a wrong tile committed: verification
+catches independent liars, not colluding ones.
+
+A leased tile whose worker takes more than three times the median tile time is
+a straggler: the leader leases it to another worker as well, and the first
+verified result wins. Results that arrive after the tile is verified are
+ignored.
+
+## Worker messages
+
+Workers are untrusted. They do not hold the cluster token: a worker connects
+to a coordinator's worker address, which is separate from the address
+coordinators use, so nothing a worker sends reaches Raft. Each frame is one
+JSON object with a `type` field. The coordinator names each worker connection
+itself; a worker never says who it is.
+
+### Worker to coordinator
+
+#### `heartbeat`
+
+Sent every heartbeat interval (500 ms by default). It has no other fields. The
+leader counts a worker as alive until it misses its heartbeats for the worker
+timeout (2 s by default), then releases the worker's lease. A worker with no
+lease that sends a heartbeat to the leader is given a tile if one is free.
+
+#### `result`
+
+| Field | Value |
+|---|---|
+| `job` | the job's id, from `assign` |
+| `tile` | the tile's number, from `assign` |
+| `iterations` | list of up to 4096 integers from 0 to 1000 |
+
+### Coordinator to worker
+
+#### `assign`
+
+The leader leases a tile to the worker. The lease lasts 3 s by default; if no
+result arrives in time the tile may go to another worker.
+
+| Field | Value |
+|---|---|
+| `job` | the job description, as in the `job` command |
+| `tile` | the tile's number |
+
+#### `leader`
+
+The reply to every `heartbeat`. A follower uses it to send the worker to the
+leader.
+
+| Field | Value |
+|---|---|
+| `leader` | the leader's id, or `null` while there is none |
+
+A worker that hears nothing from its coordinator for four heartbeat intervals,
+or hears `null`, tries another coordinator. A leader that has not heard from a
+quorum within the longest election timeout answers `null` and leases nothing,
+so workers leave a leader cut off by a partition.
+
 ## Validation
 
 `parseMessage` in `src/protocol/` checks a decoded JSON value against this
@@ -75,3 +189,8 @@ document. It rejects a value with a missing field, a field of the wrong type, a
 field not listed here, an unknown `type`, or a broken rule above. It checks one
 message on its own. Whether a term is stale or a log matches is for Raft to
 decide.
+
+`parseWorkerMessage` and `parseCoordinatorReply` check worker messages the same
+way, and `parseCommand` checks a committed command. Whether a result has the
+right number of iterations for its tile, and whether a job and tile exist, is
+for the scheduler to decide.

@@ -8,15 +8,24 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p dashboard",
     "test": "vitest run --passWithNoTests",
-    "cluster": "tsx scripts/cluster.ts"
+    "cluster": "npm run dashboard:build && tsx scripts/cluster.ts",
+    "worker": "tsx scripts/worker.ts",
+    "chaos": "tsx scripts/chaos.ts",
+    "dashboard:build": "vite build dashboard --logLevel warn"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "dependencies": {
