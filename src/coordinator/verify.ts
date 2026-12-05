@@ -10,6 +10,7 @@
 //
 // Results waiting for a match live on the leader only. A new leader loses
 // them and asks again, which is safe: only verified results reach the log.
+import { LIMITS } from "../protocol/parse.js";
 import type { Random } from "../transport/random.js";
 import type { NodeId } from "../transport/transport.js";
 
@@ -45,7 +46,9 @@ export class Verifier {
     const rejected = [...results.keys()].filter((from) => !agreed.includes(from));
     this.#pending.delete(tile);
     this.catch(rejected);
-    return { type: "verified", iterations: results.get(agreed[0]!)!, workers: agreed, rejected };
+    // All are caught, but the log entry names only as many as the protocol allows, in arrival order.
+    const named = rejected.slice(0, LIMITS.workersPerTile);
+    return { type: "verified", iterations: results.get(agreed[0]!)!, workers: agreed, rejected: named };
   }
 
   /** Whether `worker` has an unverified result for the tile. */

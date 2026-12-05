@@ -32,6 +32,9 @@ describe("chaos commands", () => {
     expect(parseChaosCommand({ type: "partition", groups: [["a,b"], ["c"]] }).ok).toBe(false);
     expect(parseChaosCommand({ type: "lie", worker: "w", on: "yes" }).ok).toBe(false);
     expect(parseChaosCommand(null).ok).toBe(false);
+    for (const missing of [{ type: "kill" }, { type: "kill", node: 7 }, { type: "slow", ms: 10 }, { type: "lie", on: true }]) {
+      expect(parseChaosCommand(missing).ok, JSON.stringify(missing)).toBe(false);
+    }
   });
 
   it("cuts traffic only between nodes in different groups", () => {

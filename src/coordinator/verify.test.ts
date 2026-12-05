@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { parseCommand } from "../protocol/parse.js";
 import { seededRandom } from "../transport/random.js";
+import { Scheduler } from "./scheduler.js";
 import { Verifier } from "./verify.js";
 
 const verifier = () => new Verifier({ random: seededRandom(1) });
@@ -27,6 +29,24 @@ describe("verify", () => {
     // A caught worker's results no longer count.
     v.add("u", "liar1", [5]);
     expect(v.results("u")).toBe(0);
+  });
+
+  it("names at most 16 rejected workers, so the committed entry still parses", () => {
+    const v = verifier();
+    for (let n = 0; n < 17; n++) v.add("t", `liar${n}`, [n + 10]);
+    v.add("t", "w1", [1]);
+    const verdict = v.add("t", "w2", [1]);
+    if (verdict.type !== "verified") throw new Error("not verified");
+    const { workers, rejected, iterations } = verdict;
+    expect(rejected).toHaveLength(16);
+    const parsed = parseCommand({ type: "tile-result", job: "j", tile: 0, workers, rejected, iterations });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const scheduler = new Scheduler({ random: seededRandom(1), leaseMs: 1000 });
+    const job = { id: "j", width: 1, height: 1, tileSize: 1, centerX: 0, centerY: 0, pixelSize: 1, maxIterations: 20 };
+    scheduler.commit({ type: "job", job });
+    expect(scheduler.commit(parsed.message)[0]).toMatchObject({ type: "tile-done", tile: 0 });
+    // Every liar is caught, named in the entry or not.
+    expect(v.caught("liar16")).toBe(true);
   });
 
   it("is defeated by colluding liars that return the same wrong result", () => {
