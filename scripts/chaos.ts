@@ -4,6 +4,7 @@
 //   npm run chaos -- lie <worker> [on|off]
 //   npm run chaos -- partition <group>|<group>      e.g. "a|b,c,worker-1"
 //   npm run chaos -- heal
+//   npm run chaos -- speed <0.1 to 1>                 slow motion for the whole cluster
 //   npm run chaos -- status
 // It talks to the cluster's control socket, which only this user can open.
 import { parseChaosArgs } from "../src/chaos/command.js";
