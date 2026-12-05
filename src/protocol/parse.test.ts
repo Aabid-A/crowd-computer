@@ -190,8 +190,12 @@ describe("worker messages", () => {
 describe("log entry commands", () => {
   it("reads a job and a tile result, and nothing else", () => {
     expect(parseCommand({ type: "job", job })).toEqual({ ok: true, message: { type: "job", job } });
-    const tile = { type: "tile-result", job: "j", tile: 1, worker: "w1", iterations: [2] };
+    const tile = { type: "tile-result", job: "j", tile: 1, workers: ["w1", "w2"], rejected: ["w3"], iterations: [2] };
     expect(parseCommand(tile)).toEqual({ ok: true, message: tile });
+    const error = { ok: false, error: "workers must be a list of 2 to 16 distinct ids" };
+    expect(parseCommand({ ...tile, workers: ["w1"] })).toEqual(error);
+    expect(parseCommand({ ...tile, workers: ["w1", "w1"] })).toEqual(error);
+    expect(parseCommand({ ...tile, rejected: ["w2"] })).toEqual({ ok: false, error: "rejected must not name a worker in workers" });
     expect(parseCommand({ elected: "a", term: 3 })).toEqual({ ok: false, error: "unknown command type" });
     expect(parseCommand({ type: "job", job: { ...job, pixelSize: 0 } })).toEqual({ ok: false, error: "job: pixelSize must be above 0" });
   });

@@ -65,7 +65,7 @@ function runCoordinator(id: string): void {
     onJob: (event) => {
       if (event.type === "job-added") log(`job ${event.job.id}: ${event.job.width}x${event.job.height} frame`);
       if (event.type === "tile-done" && coordinator.status().role === "leader") {
-        log(`tile ${event.tile} done by ${event.worker} (${event.done}/${event.total})`);
+        log(`tile ${event.tile} verified by ${event.workers.join(", ")}${event.rejected.length ? `, rejected ${event.rejected.join(", ")}` : ""} (${event.done}/${event.total})`);
       }
       if (event.type === "frame-done") {
         const { job, results } = event;
