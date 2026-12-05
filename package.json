@@ -10,7 +10,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "cluster": "tsx scripts/cluster.ts"
+    "cluster": "tsx scripts/cluster.ts",
+    "worker": "tsx scripts/worker.ts",
+    "chaos": "tsx scripts/chaos.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
