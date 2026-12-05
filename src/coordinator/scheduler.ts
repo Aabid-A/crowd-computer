@@ -79,8 +79,9 @@ export class Scheduler {
     const key = tileKey(command.job, command.tile);
     this.#proposed.delete(key);
     this.#verifier.forget(key);
-    this.#verifier.catch(command.rejected);
-    this.#dropLeases((lease) => tileKey(lease.job, lease.tile) === key || this.#verifier.caught(lease.worker));
+    // `rejected` is not used to catch workers here: each coordinator names its
+    // own worker connections, so a name from another leader may be someone else.
+    this.#dropLeases((lease) => tileKey(lease.job, lease.tile) === key);
     const total = tileCount(job.spec);
     const { workers, rejected } = command;
     const events: CommitEvent[] = [

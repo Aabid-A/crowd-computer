@@ -30,6 +30,11 @@ export class Membership {
     return times.length ? Math.min(...times) + this.#timeoutMs : undefined;
   }
 
+  /** When each live worker was last heard from. */
+  get lastHeard(): ReadonlyMap<NodeId, number> {
+    return this.#lastHeard;
+  }
+
   get workers(): NodeId[] {
     return [...this.#lastHeard.keys()];
   }
