@@ -16,12 +16,15 @@ describe("chaos commands", () => {
       value: { type: "partition", groups: [["a"], ["b", "c", "worker-1"]] },
     });
     expect(parseChaosArgs(["heal"])).toEqual({ ok: true, value: { type: "heal" } });
+    expect(parseChaosArgs(["speed", "0.25"])).toEqual({ ok: true, value: { type: "speed", scale: 0.25 } });
+    expect(parseChaosCommand({ type: "speed", scale: 1 })).toEqual({ ok: true, value: { type: "speed", scale: 1 } });
     expect(parseChaosArgs(["status"])).toEqual({ ok: true, value: { type: "status" } });
   });
 
   it("rejects malformed commands", () => {
     for (const args of [[], ["explode"], ["kill"], ["kill", "a", "b"], ["slow", "w", "-1"], ["slow", "w", "fast"], ["lie", "w", "maybe"],
-      ["partition", "a"], ["partition", "a|"], ["partition", "a|a"], ["partition", "a|b c"], ["heal", "now"], ["kill", "../x"]]) {
+      ["partition", "a"], ["partition", "a|"], ["partition", "a|a"], ["partition", "a|b c"], ["heal", "now"], ["kill", "../x"],
+      ["speed"], ["speed", "0"], ["speed", "0.05"], ["speed", "2"], ["speed", "slow"], ["speed", "0.5", "1"]]) {
       expect(parseChaosArgs(args).ok, args.join(" ")).toBe(false);
     }
   });

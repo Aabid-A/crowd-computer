@@ -45,3 +45,67 @@ export class SimulatedClock implements Clock {
     return next;
   }
 }
+
+interface ScaledTimer {
+  /** When it is due, in scaled time. */
+  at: number;
+  run: () => void;
+  cancel: () => void;
+}
+
+/**
+ * A clock that runs at `scale` times the speed of `base`, for slow motion:
+ * at 0.5 a 100 ms timer takes 200 ms of base time, and `now` advances half as
+ * fast. Changing the scale re-times pending timers, so every interval a node
+ * measures on this clock stays consistent: a slower clock never fires an
+ * election or lease timeout early.
+ */
+export class ScaledClock implements Clock {
+  readonly #base: Clock;
+  #scale = 1;
+  /** The scaled time and base time when the scale last changed. */
+  #origin: { scaled: number; base: number };
+  readonly #timers = new Set<ScaledTimer>();
+
+  constructor(base: Clock, scale = 1) {
+    this.#base = base;
+    this.#origin = { scaled: base.now(), base: base.now() };
+    this.setScale(scale);
+  }
+
+  get scale(): number {
+    return this.#scale;
+  }
+
+  now(): number {
+    return this.#origin.scaled + (this.#base.now() - this.#origin.base) * this.#scale;
+  }
+
+  setTimer(delayMs: number, run: () => void): () => void {
+    const timer: ScaledTimer = { at: this.now() + Math.max(0, delayMs), run, cancel: () => {} };
+    this.#timers.add(timer);
+    this.#arm(timer);
+    return () => {
+      timer.cancel();
+      this.#timers.delete(timer);
+    };
+  }
+
+  /** Sets the speed, greater than 0; 1 is real time. */
+  setScale(scale: number): void {
+    if (!(scale > 0) || !Number.isFinite(scale)) throw new RangeError(`scale must be a positive number, not ${scale}`);
+    this.#origin = { scaled: this.now(), base: this.#base.now() };
+    this.#scale = scale;
+    for (const timer of this.#timers) {
+      timer.cancel();
+      this.#arm(timer);
+    }
+  }
+
+  #arm(timer: ScaledTimer): void {
+    timer.cancel = this.#base.setTimer((timer.at - this.now()) / this.#scale, () => {
+      this.#timers.delete(timer);
+      timer.run();
+    });
+  }
+}

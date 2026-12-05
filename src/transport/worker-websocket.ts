@@ -28,6 +28,7 @@ export class WorkerListener implements Transport<WorkerChannelMessage> {
   readonly #sockets = new Map<NodeId, WebSocket>();
   #listener: WebSocketServer | undefined;
   #connections = 0;
+  readonly #remotePorts = new Map<NodeId, number>();
 
   constructor({ address, onListenError }: { address: string; onListenError: (error: Error) => void }) {
     this.#address = address;
@@ -39,11 +40,15 @@ export class WorkerListener implements Transport<WorkerChannelMessage> {
     const listener = new WebSocketServer({ host: hostname, port: Number(port), maxPayload: MAX_FRAME_BYTES });
     this.#listener = listener;
     listener.on("error", this.#onListenError);
-    listener.on("connection", (socket) => {
+    listener.on("connection", (socket, request) => {
       const worker = `w${++this.#connections}`;
       this.#sockets.set(worker, socket);
+      if (request.socket.remotePort !== undefined) this.#remotePorts.set(worker, request.socket.remotePort);
       socket.on("error", () => {});
-      socket.on("close", () => this.#sockets.delete(worker));
+      socket.on("close", () => {
+        this.#sockets.delete(worker);
+        this.#remotePorts.delete(worker);
+      });
       socket.on("message", (data) => {
         const message = decode(data, parseWorkerMessage);
         if (message !== undefined) receive(worker, message);
@@ -55,6 +60,14 @@ export class WorkerListener implements Transport<WorkerChannelMessage> {
         if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
       },
     };
+  }
+
+  /**
+   * Each connected worker's TCP port on its side. With WorkerConnector.ports,
+   * it lets the cluster script tell which process a `w<n>` is, for the dashboard.
+   */
+  ports(): Record<NodeId, number> {
+    return Object.fromEntries(this.#remotePorts);
   }
 
   async close(): Promise<void> {
@@ -71,6 +84,7 @@ export class WorkerListener implements Transport<WorkerChannelMessage> {
 export class WorkerConnector implements Transport<WorkerChannelMessage> {
   readonly #addresses: Readonly<Record<NodeId, string>>;
   readonly #sockets = new Map<NodeId, WebSocket>();
+  readonly #localPorts = new Map<NodeId, number>();
   readonly #reaches: (from: NodeId, to: NodeId) => boolean;
 
   /**
@@ -93,6 +107,9 @@ export class WorkerConnector implements Transport<WorkerChannelMessage> {
         if (socket?.readyState === WebSocket.CONNECTING) return;
         const opened = new WebSocket(url, { maxPayload: MAX_FRAME_BYTES });
         opened.on("error", () => {});
+        opened.on("upgrade", (response) => {
+          if (response.socket.localPort !== undefined) this.#localPorts.set(to, response.socket.localPort);
+        });
         opened.on("message", (data) => {
           const reply = decode(data, parseCoordinatorReply);
           if (reply !== undefined && this.#reaches(to, id)) receive(to, reply);
@@ -100,6 +117,11 @@ export class WorkerConnector implements Transport<WorkerChannelMessage> {
         this.#sockets.set(to, opened);
       },
     };
+  }
+
+  /** This worker's TCP port on its connection to each coordinator; see WorkerListener.ports. */
+  ports(): Record<NodeId, number> {
+    return Object.fromEntries([...this.#localPorts].filter(([to]) => this.#sockets.get(to)?.readyState === WebSocket.OPEN));
   }
 
   close(): void {

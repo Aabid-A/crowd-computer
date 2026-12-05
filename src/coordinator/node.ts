@@ -1,6 +1,7 @@
 // One coordinator: Raft, plus membership and the scheduler while it leads.
 // `startCoordinator` runs it as a process with a file store, the system clock
-// and WebSockets: the only place the real clock and Math.random are read.
+// (or one scaled from it) and WebSockets: the only place the real clock and
+// Math.random are read.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEntry, Message, WorkerChannelMessage } from "../protocol/messages.js";
@@ -67,6 +68,8 @@ export interface CoordinatorOptions extends CoordinatorHooks {
   onListenError?: (address: string, error: Error) => void;
   /** Whether a message may pass from one coordinator to another; a chaos partition. */
   reaches?: (from: NodeId, to: NodeId) => boolean;
+  /** The system clock by default; a ScaledClock runs the coordinator in slow motion. */
+  clock?: Clock;
 }
 
 export interface Coordinator {
@@ -88,8 +91,9 @@ export function startCoordinator({
     throw error;
   },
   reaches,
+  clock = systemClock,
   ...hooks
-}: CoordinatorOptions): Coordinator & Pick<CoordinatorCore, "scheduler" | "membership"> {
+}: CoordinatorOptions): Coordinator & Pick<CoordinatorCore, "scheduler" | "membership"> & { workerPorts(): Record<NodeId, number> } {
   mkdirSync(dataDir, { recursive: true });
   const transport = new WebSocketTransport<Message>({
     addresses,
@@ -108,7 +112,7 @@ export function startCoordinator({
   const coordinator = runCoordinator({
     id,
     coordinators: Object.keys(addresses),
-    clock: systemClock,
+    clock,
     random: seededRandom(Math.floor(Math.random() * 2 ** 32)),
     store: new FileStore(join(dataDir, `${id}.json`)),
     transport,
@@ -117,6 +121,7 @@ export function startCoordinator({
   });
   return {
     ...coordinator,
+    workerPorts: () => workers?.ports() ?? {},
     async stop() {
       coordinator.stop();
       await Promise.all([transport.close(), workers?.close()]);

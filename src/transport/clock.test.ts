@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SimulatedClock } from "./clock.js";
+import { ScaledClock, SimulatedClock } from "./clock.js";
 
 describe("SimulatedClock", () => {
   it("runs due timers in time order, then in the order they were set", () => {
@@ -29,5 +29,49 @@ describe("SimulatedClock", () => {
     clock.advance(10);
 
     expect(ran).toBe(false);
+  });
+});
+
+describe("ScaledClock", () => {
+  it("runs slower than its base clock, timers included", () => {
+    const base = new SimulatedClock();
+    const clock = new ScaledClock(base, 0.5);
+    const ran: number[] = [];
+    clock.setTimer(100, () => ran.push(base.now()));
+
+    base.advance(150);
+    expect(clock.now()).toBe(75);
+    expect(ran).toEqual([]);
+    base.advance(50);
+    expect(ran).toEqual([200]);
+    expect(clock.now()).toBe(100);
+  });
+
+  it("re-times pending timers when the scale changes, so no interval ends early", () => {
+    const base = new SimulatedClock();
+    const clock = new ScaledClock(base);
+    const ran: number[] = [];
+    clock.setTimer(100, () => ran.push(clock.now()));
+    base.advance(40);
+    // 60 ms of scaled time are left; at 0.1 they take 600 ms of base time.
+    clock.setScale(0.1);
+    base.advance(599);
+    expect(ran).toEqual([]);
+    base.advance(1);
+    expect(ran).toEqual([100]);
+    expect(base.now()).toBe(640);
+  });
+
+  it("cancels timers and rejects a scale that is not positive", () => {
+    const base = new SimulatedClock();
+    const clock = new ScaledClock(base);
+    let ran = false;
+    const cancel = clock.setTimer(10, () => (ran = true));
+    cancel();
+    clock.setScale(0.5);
+    base.advance(100);
+    expect(ran).toBe(false);
+    expect(() => clock.setScale(0)).toThrow(RangeError);
+    expect(() => clock.setScale(Number.NaN)).toThrow(RangeError);
   });
 });
