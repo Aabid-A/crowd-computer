@@ -13,7 +13,6 @@
   --live: #c6f35c;
   --live-dim: rgb(198 243 92 / 28%);
   --fault: #b3121b;
-  --fault-ink: #ff6b6b;
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -41,7 +40,10 @@ code, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 code { font-size: var(--text-sm); color: var(--ink); background: var(--raised); padding: 0 var(--s1); border-radius: var(--radius); }
 .muted { color: var(--muted); }
 .live { color: var(--live); }
-.fault { color: var(--fault-ink); }
+/* The one red is too dark for text on near-black, so faults are red shapes
+   (fills, bars, borders) with ink text on or beside them. */
+.fault { color: var(--ink); }
+.dot.fault { background: var(--fault); }
 
 .label { font: 500 var(--text-xs)/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); }
 
@@ -56,7 +58,7 @@ code { font-size: var(--text-sm); color: var(--ink); background: var(--raised); 
 
 .banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: var(--text-sm); }
 .banner.fault { border-color: var(--fault); color: var(--ink); }
-.banner.fault strong { color: var(--fault-ink); font: 500 var(--text-xs)/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.14em; }
+.banner.fault strong { background: var(--fault); color: var(--ink); padding: 0 var(--s2); border-radius: var(--pill); font: 500 var(--text-xs)/18px var(--mono); text-transform: uppercase; letter-spacing: 0.14em; }
 .banner button { margin-left: auto; }
 
 .layout { display: grid; gap: var(--s4); grid-template-columns: 1fr; }
@@ -75,12 +77,12 @@ code { font-size: var(--text-sm); color: var(--ink); background: var(--raised); 
 .crown { color: var(--live); }
 .role { margin-left: auto; font: 500 var(--text-xs)/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); }
 .role.live { color: var(--live); }
-.role.fault { color: var(--fault-ink); }
+.role.fault { background: var(--fault); color: var(--ink); padding: 0 var(--s2); border-radius: var(--pill); }
 .stats { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--s3); font-size: var(--text-sm); }
 .stats dt { color: var(--muted); }
 .tags { display: flex; flex-wrap: wrap; gap: var(--s2); min-height: 20px; }
 .tag { font: 500 var(--text-xs)/18px var(--mono); text-transform: uppercase; letter-spacing: 0.12em; padding: 0 var(--s2); border: 1px solid var(--line-strong); border-radius: var(--pill); color: var(--muted); }
-.tag.fault { border-color: var(--fault); color: var(--fault-ink); }
+.tag.fault { border-color: var(--fault); background: var(--fault); color: var(--ink); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 .heartbeat { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); color: var(--muted); }
@@ -123,13 +125,13 @@ button:disabled { color: var(--faint); border-color: var(--line); cursor: not-al
 
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .row .label { min-width: 88px; }
-input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--live); height: 44px; }
+input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--ink); height: 44px; }
 output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
 
 .events { display: grid; gap: var(--s1); font-size: var(--text-sm); }
 .events li { padding: var(--s1) 0; border-bottom: 1px solid var(--line); color: var(--muted); }
 .events li:first-child { color: var(--ink); }
-.events li.fault { color: var(--fault-ink); }
+.events li.fault { color: var(--ink); border-left: 2px solid var(--fault); padding-left: var(--s2); }
 
 @media (min-width: 720px) {
   .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }

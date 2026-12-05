@@ -159,12 +159,15 @@ export async function serveDashboard(options: DashboardOptions): Promise<Dashboa
       void (async () => {
         let reply: ReplyBody;
         try {
-          const request = JSON.parse(String(data)) as { id?: unknown; command?: unknown };
-          id = typeof request.id === "number" ? request.id : 0;
-          const parsed = parseChaosCommand(request.command);
+          const request: unknown = JSON.parse(String(data));
+          if (typeof request !== "object" || request === null) throw new TypeError("a request must be an object");
+          const { id: given, command } = request as { id?: unknown; command?: unknown };
+          id = typeof given === "number" ? given : 0;
+          const parsed = parseChaosCommand(command);
           reply = parsed.ok ? await options.handle(parsed.value) : { ok: false, error: parsed.error };
         } catch (error) {
-          reply = { ok: false, error: error instanceof SyntaxError ? "not JSON" : String(error) };
+          // Only the request's shape fails here; a failing command handler is reported as such.
+          reply = { ok: false, error: error instanceof SyntaxError ? "not JSON" : error instanceof TypeError ? error.message : String(error) };
         }
         put({ type: "reply", id, reply });
         push();

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ChaosCommand } from "../../src/chaos/command.js";
 import { SPEED } from "../../src/chaos/command.js";
 import { useLive, type TileStore } from "./live.js";
-import { isolate, screen, tilePixels, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
+import { isolate, screen, type Connection, tilePixels, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
 
 /** What Slow sets a worker to, against the cluster's normal 300 ms per tile. */
 const SLOW_MS = 3000;
@@ -43,7 +43,7 @@ export function App() {
           {view.coordinators.length === 0 && <p className="muted">Waiting for the first report from the cluster.</p>}
         </section>
         <section className="panel frame" aria-label="Frame">
-          <FramePanel frame={view.frame} tiles={tiles} />
+          <FramePanel frame={view.frame} tiles={tiles} waiting={state.status === undefined ? state.connection : undefined} />
         </section>
         <section className="panel controls" aria-label="Controls">
           <SpeedSlider speed={view.speed} disabled={!live} send={send} />
@@ -176,12 +176,13 @@ function WorkerCard({ node, send, disabled }: { node: WorkerView; send: Send; di
   );
 }
 
-function FramePanel({ frame, tiles }: { frame: FrameView | undefined; tiles: TileStore }) {
+function FramePanel({ frame, tiles, waiting }: { frame: FrameView | undefined; tiles: TileStore; waiting: Connection | undefined }) {
   if (!frame) {
+    const note = waiting === "connecting" ? "Connecting..." : waiting === "lost" ? "No report from the cluster" : "No job yet";
     return (
       <>
         <h2 className="label">Frame</h2>
-        <div className="grid empty"><p className="muted">No job yet</p></div>
+        <div className="grid empty"><p className="muted">{note}</p></div>
       </>
     );
   }
