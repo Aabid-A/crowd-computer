@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AppendEntriesRequest, AppendEntriesReply, LogEntry } from "../protocol/messages.js";
+import type { AppendEntriesRequest, AppendEntriesReply, LogEntry, PreVoteRequest } from "../protocol/messages.js";
 import { seededRandom } from "../transport/random.js";
 import { Raft } from "./raft.js";
 import { MemoryStore } from "./store.js";
@@ -136,9 +136,10 @@ describe("Raft log replication messages", () => {
       ? { type: "append-entries-reply", term, from: "b", success: false }
       : { type: "append-entries-reply", term, from: "b", success: true, matchIndex };
 
-  /** Stands for election at the deadline and wins with the vote of "c". */
+  /** Stands for election at the deadline, with the pre-vote and then the vote of "c". */
   const electA = (node: Raft) => {
-    node.tick(node.deadline);
+    const request = node.tick(node.deadline)[0]!.message as PreVoteRequest;
+    node.receive(0, { type: "pre-vote-reply", term: node.currentTerm, from: "c", proposedTerm: request.term, round: request.round, voteGranted: true });
     node.receive(0, { type: "vote-reply", term: node.currentTerm, from: "c", voteGranted: true });
     expect(node.role).toBe("leader");
   };

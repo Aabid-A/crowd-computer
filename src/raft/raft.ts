@@ -6,6 +6,8 @@ import type {
   AppendEntriesRequest,
   LogEntry,
   Message,
+  PreVoteReply,
+  PreVoteRequest,
   VoteReply,
   VoteRequest,
 } from "../protocol/messages.js";
@@ -75,6 +77,16 @@ export class Raft {
   #leaderId: NodeId | null = null;
   #deadline: number;
   #votes = new Set<NodeId>();
+  /** Pre-votes granted in the open pre-vote, this coordinator's own included; null when none is open. */
+  #preVotes: Set<NodeId> | null = null;
+  /**
+   * The round of the latest pre-vote. Not saved: it starts at the start time,
+   * and pre-votes are an election timeout apart, so a restarted coordinator
+   * never reuses a round (docs/PROTOCOL.md).
+   */
+  #round: number;
+  /** When this coordinator last heard from a leader of its current term. */
+  #heardFromLeader = -Infinity;
 
   // Figure 2 state, on the leader, per follower.
   #nextIndex = new Map<NodeId, number>();
@@ -103,6 +115,7 @@ export class Raft {
       this.#votedFor = saved.votedFor;
       this.#log.push(...saved.log);
     }
+    this.#round = Math.floor(now);
     this.#deadline = this.#electionDeadline(now);
   }
 
@@ -163,7 +176,7 @@ export class Raft {
   /** Call when the time reaches `deadline`. */
   tick(now: number): Outbound[] {
     if (now < this.#deadline) return [];
-    return this.#saved(this.#role === "leader" ? this.#heartbeats(now) : this.#standForElection(now));
+    return this.#saved(this.#role === "leader" ? this.#heartbeats(now) : this.#startPreVote(now));
   }
 
   receive(now: number, message: Message): Outbound[] {
@@ -186,6 +199,8 @@ export class Raft {
     // `from` is only checked as non-empty on the wire, so trust it no further
     // than naming one of the known coordinators.
     if (!this.#otherCoordinators.includes(message.from)) return [];
+    // A pre-vote request's term is only proposed, not the sender's own.
+    if (message.type === "pre-vote-request") return [this.#answerPreVote(now, message)];
     if (message.term > this.#currentTerm) this.#stepDown(now, message.term);
 
     switch (message.type) {
@@ -193,6 +208,8 @@ export class Raft {
         return [this.#answerVote(now, message)];
       case "vote-reply":
         return this.#countVote(now, message);
+      case "pre-vote-reply":
+        return this.#countPreVote(now, message);
       case "append-entries-request":
         return [this.#answerAppendEntries(now, message)];
       case "append-entries-reply":
@@ -200,7 +217,60 @@ export class Raft {
     }
   }
 
+  /**
+   * Asks whether this coordinator could win an election in the next term
+   * (pre-vote, Raft thesis §9.6), changing and saving nothing. A candidate
+   * whose election timed out asks again first, as a follower.
+   */
+  #startPreVote(now: number): Outbound[] {
+    this.#role = "follower";
+    this.#leaderId = null;
+    // `#heardFromLeader` stays: this coordinator has not heard from a leader
+    // for a whole election timeout, so it already lets others' pre-votes through.
+    this.#preVotes = new Set([this.id]);
+    this.#round += 1;
+    this.#deadline = this.#electionDeadline(now);
+    if (this.#preVotes.size >= this.#quorum) return this.#standForElection(now);
+    return this.#broadcast({
+      type: "pre-vote-request",
+      term: this.#currentTerm + 1,
+      from: this.id,
+      round: this.#round,
+      lastLogIndex: this.lastLogIndex,
+      lastLogTerm: this.lastLogTerm,
+    });
+  }
+
+  /**
+   * Grants a pre-vote to a coordinator whose log is up to date, unless a
+   * leader is still in touch: then the requester is the one cut off.
+   */
+  #answerPreVote(now: number, request: PreVoteRequest): Outbound {
+    const leaderInTouch =
+      this.#role === "leader" || now - this.#heardFromLeader < this.#timing.electionTimeoutMs.min;
+    const voteGranted = request.term > this.#currentTerm && !leaderInTouch && this.#isUpToDate(request);
+    const reply: PreVoteReply = {
+      type: "pre-vote-reply",
+      term: this.#currentTerm,
+      from: this.id,
+      proposedTerm: request.term,
+      round: request.round,
+      voteGranted,
+    };
+    return { to: request.from, message: reply };
+  }
+
+  #countPreVote(now: number, reply: PreVoteReply): Outbound[] {
+    // A reply from a higher term has already ended the pre-vote by stepping
+    // down. A grant for another term or round answers an earlier pre-vote.
+    const answersThis = reply.proposedTerm === this.#currentTerm + 1 && reply.round === this.#round;
+    if (!this.#preVotes || !reply.voteGranted || !answersThis) return [];
+    this.#preVotes.add(reply.from);
+    return this.#preVotes.size >= this.#quorum ? this.#standForElection(now) : [];
+  }
+
   #standForElection(now: number): Outbound[] {
+    this.#preVotes = null;
     this.#currentTerm += 1;
     this.#role = "candidate";
     this.#votedFor = this.id;
@@ -218,14 +288,19 @@ export class Raft {
     });
   }
 
-  #answerVote(now: number, request: VoteRequest): Outbound {
-    const upToDate =
+  /** Whether a log ending at the request's position is at least as up to date as this one (§5.4.1). */
+  #isUpToDate(request: VoteRequest | PreVoteRequest): boolean {
+    return (
       request.lastLogTerm > this.lastLogTerm ||
-      (request.lastLogTerm === this.lastLogTerm && request.lastLogIndex >= this.lastLogIndex);
+      (request.lastLogTerm === this.lastLogTerm && request.lastLogIndex >= this.lastLogIndex)
+    );
+  }
+
+  #answerVote(now: number, request: VoteRequest): Outbound {
     const voteGranted =
       request.term === this.#currentTerm &&
       (this.#votedFor === null || this.#votedFor === request.from) &&
-      upToDate;
+      this.#isUpToDate(request);
     if (voteGranted) {
       this.#votedFor = request.from;
       this.#unsaved = true;
@@ -330,6 +405,8 @@ export class Raft {
       // Only one leader per term, so a candidate that hears from it gives up.
       this.#role = "follower";
       this.#leaderId = request.from;
+      this.#preVotes = null;
+      this.#heardFromLeader = now;
       this.#deadline = this.#electionDeadline(now);
     }
     const matches =
@@ -365,6 +442,8 @@ export class Raft {
     this.#unsaved = true;
     this.#role = "follower";
     this.#leaderId = null;
+    this.#preVotes = null;
+    this.#heardFromLeader = -Infinity;
   }
 
   #electionDeadline(now: number): number {

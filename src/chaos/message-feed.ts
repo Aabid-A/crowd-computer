@@ -8,7 +8,16 @@
 // viewer at 0.1x can follow an election message by message.
 import type { Message, WorkerChannelMessage } from "../protocol/messages.js";
 
-export const MESSAGE_KINDS = ["heartbeat", "vote-request", "vote", "append", "lease", "result"] as const;
+export const MESSAGE_KINDS = [
+  "heartbeat",
+  "pre-vote-request",
+  "pre-vote",
+  "vote-request",
+  "vote",
+  "append",
+  "lease",
+  "result",
+] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
 /** `count` messages of one kind from one node to another. */
@@ -19,7 +28,8 @@ export interface MessageEvent {
   count: number;
 }
 
-const ELECTION: ReadonlySet<MessageKind> = new Set(["vote-request", "vote"]);
+/** Kinds kept one by one and labelled in flight: an election and the pre-vote before it. */
+export const ELECTION_KINDS: ReadonlySet<MessageKind> = new Set(["pre-vote-request", "pre-vote", "vote-request", "vote"]);
 
 /**
  * Election messages kept between drains. Raft sends a handful per election, so
@@ -34,6 +44,10 @@ export function kindOf(message: Message | WorkerChannelMessage): MessageKind | u
       return "vote-request";
     case "vote-reply":
       return "vote";
+    case "pre-vote-request":
+      return "pre-vote-request";
+    case "pre-vote-reply":
+      return "pre-vote";
     case "append-entries-request":
       return message.entries.length === 0 ? "heartbeat" : "append";
     case "heartbeat":
@@ -55,7 +69,7 @@ export class MessageFeed {
 
   add(kind: MessageKind, from: string, to: string, count = 1): void {
     if (!(count >= 1)) return;
-    if (ELECTION.has(kind)) {
+    if (ELECTION_KINDS.has(kind)) {
       const last = this.#election.at(-1);
       if (this.#election.length < ELECTION_EVENTS_KEPT) return void this.#election.push({ kind, from, to, count });
       // Full: fold into the last event rather than lose it.

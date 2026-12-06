@@ -5,6 +5,8 @@ describe("message feed", () => {
   it("names each message by what the network view shows", () => {
     expect(kindOf({ type: "vote-request", term: 2, from: "a", lastLogIndex: 0, lastLogTerm: 0 })).toBe("vote-request");
     expect(kindOf({ type: "vote-reply", term: 2, from: "b", voteGranted: true })).toBe("vote");
+    expect(kindOf({ type: "pre-vote-request", term: 2, from: "a", round: 1, lastLogIndex: 0, lastLogTerm: 0 })).toBe("pre-vote-request");
+    expect(kindOf({ type: "pre-vote-reply", term: 1, from: "b", proposedTerm: 2, round: 1, voteGranted: false })).toBe("pre-vote");
     const append = { type: "append-entries-request", term: 2, from: "a", prevLogIndex: 0, prevLogTerm: 0, leaderCommit: 0 } as const;
     expect(kindOf({ ...append, entries: [] })).toBe("heartbeat");
     expect(kindOf({ ...append, entries: [{ term: 2, command: null }] })).toBe("append");

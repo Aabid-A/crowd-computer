@@ -49,6 +49,10 @@ _Avoid_: Majority group
 A network split in which some nodes cannot reach others while all keep running.
 _Avoid_: Netsplit, outage
 
+**Pre-vote**:
+The round a coordinator runs before an election, asking whether a quorum would vote for it; its term changes only if they would, so a coordinator cut off by a partition cannot force an election when it rejoins.
+_Avoid_: Pre-election, trial vote
+
 ### Work
 
 **Job**:

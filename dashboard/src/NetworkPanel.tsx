@@ -6,7 +6,7 @@
 // actions beside it, the same ones its card has.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ClusterStatus } from "../../src/chaos/dashboard-messages.js";
-import { MESSAGE_KINDS, type MessageKind } from "../../src/chaos/message-feed.js";
+import { ELECTION_KINDS, MESSAGE_KINDS, type MessageKind } from "../../src/chaos/message-feed.js";
 import { ActionButtons, type Send } from "./ActionButtons.js";
 import { coordinatorActions, workerActions } from "./actions.js";
 import { layout, menuPlace, NODE_HIT, type Flights, type Point } from "./network.js";
@@ -14,6 +14,8 @@ import type { Screen } from "./view.js";
 
 const LABELS: Record<MessageKind, string> = {
   heartbeat: "Heartbeat",
+  "pre-vote-request": "Pre-vote request",
+  "pre-vote": "Pre-vote",
   "vote-request": "Vote request",
   vote: "Vote",
   append: "Append",
@@ -24,9 +26,13 @@ const LABELS: Record<MessageKind, string> = {
 const LABEL_AT_SPEED = 0.5;
 const WORKER_TINTS = 8;
 
-type Shape = "dot" | "diamond" | "triangle" | "square" | "ring" | "box";
+type Shape = "dot" | "diamond" | "triangle" | "square" | "ring" | "box" | "open-diamond" | "open-triangle";
+/** Outlined shapes: a pre-vote is the hollow form of the vote it asks about. */
+const OUTLINES: ReadonlySet<Shape> = new Set(["ring", "box", "open-diamond", "open-triangle"]);
 const SHAPES: Record<MessageKind, Shape> = {
   heartbeat: "dot",
+  "pre-vote-request": "open-diamond",
+  "pre-vote": "open-triangle",
   "vote-request": "diamond",
   vote: "triangle",
   append: "square",
@@ -42,6 +48,7 @@ function trace(c: CanvasRenderingContext2D, shape: Shape, x: number, y: number, 
       c.arc(x, y, shape === "dot" ? r * 0.7 : r, 0, Math.PI * 2);
       break;
     case "diamond":
+    case "open-diamond":
       c.moveTo(x, y - r * 1.2);
       c.lineTo(x + r, y);
       c.lineTo(x, y + r * 1.2);
@@ -49,6 +56,7 @@ function trace(c: CanvasRenderingContext2D, shape: Shape, x: number, y: number, 
       c.closePath();
       break;
     case "triangle":
+    case "open-triangle":
       c.moveTo(x, y - r * 1.1);
       c.lineTo(x + r, y + r * 0.8);
       c.lineTo(x - r, y + r * 0.8);
@@ -61,10 +69,10 @@ function trace(c: CanvasRenderingContext2D, shape: Shape, x: number, y: number, 
   }
 }
 
-/** Fills solid shapes; rings and boxes are outlines, so shape tells kinds apart without colour. */
+/** Fills solid shapes and strokes outlined ones, so shape tells kinds apart without colour. */
 function drawShape(c: CanvasRenderingContext2D, shape: Shape, x: number, y: number, r: number, colour: string): void {
   trace(c, shape, x, y, r);
-  if (shape === "ring" || shape === "box") {
+  if (OUTLINES.has(shape)) {
     c.lineWidth = 2;
     c.strokeStyle = colour;
     c.stroke();
@@ -77,14 +85,13 @@ function drawShape(c: CanvasRenderingContext2D, shape: Shape, x: number, y: numb
 function LegendShape({ kind }: { kind: MessageKind }) {
   const shape = SHAPES[kind];
   const colour = `var(--msg-${kind})`;
-  const outline = shape === "ring" || shape === "box";
-  const paint = outline ? { fill: "none", stroke: colour, strokeWidth: 2 } : { fill: colour };
+  const paint = OUTLINES.has(shape) ? { fill: "none", stroke: colour, strokeWidth: 2 } : { fill: colour };
   return (
     <svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden>
       {shape === "dot" && <circle r="3" {...paint} />}
       {shape === "ring" && <circle r="4" {...paint} />}
-      {shape === "diamond" && <path d="M0 -5.5 4.5 0 0 5.5 -4.5 0z" {...paint} />}
-      {shape === "triangle" && <path d="M0 -5 4.5 3.5 -4.5 3.5z" {...paint} />}
+      {(shape === "diamond" || shape === "open-diamond") && <path d="M0 -5.5 4.5 0 0 5.5 -4.5 0z" {...paint} />}
+      {(shape === "triangle" || shape === "open-triangle") && <path d="M0 -5 4.5 3.5 -4.5 3.5z" {...paint} />}
       {(shape === "square" || shape === "box") && <rect x="-4" y="-4" width="8" height="8" {...paint} />}
     </svg>
   );
@@ -195,8 +202,7 @@ export function NetworkPanel({ view, flights, status, send }: { view: Screen; fl
         const x = from.x + (to.x - from.x) * t;
         const y = from.y + (to.y - from.y) * t;
         drawShape(context, SHAPES[dot.kind], x, y, 5, colours[dot.kind]);
-        const election = dot.kind === "vote-request" || dot.kind === "vote";
-        if (election && speed <= LABEL_AT_SPEED) {
+        if (ELECTION_KINDS.has(dot.kind) && speed <= LABEL_AT_SPEED) {
           context.font = "500 10px ui-monospace, Menlo, monospace";
           context.textAlign = "left";
           context.textBaseline = "middle";
