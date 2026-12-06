@@ -1,37 +1,71 @@
 # Crowd Computer
 
-A distributed renderer you can break on purpose. Three coordinators agree on
-the work through Raft, which is written from scratch. They split Mandelbrot
-frames into tiles for workers that join, leave, slow down and sometimes lie.
-It all runs on one laptop, with a live dashboard that shows every message,
-vote and tile as it happens.
+Learn Raft by watching it, and by breaking it. Three coordinators run Raft,
+written from scratch, and a live dashboard shows every vote, heartbeat and log
+entry moving between them. Kill the leader, cut the network or slow time down
+to 0.1x, and watch the cluster recover message by message.
 
-![The dashboard after a finished zoom: network view, the rendered frame, and controls](docs/screenshots/dashboard-polish/01-finished-frame-clean-1920x1080.png)
+To give the cluster real work, the coordinators split Mandelbrot frames into
+tiles for workers that join, leave, slow down and sometimes lie. Everything runs
+on one laptop.
+
+![Killing the leader in slow motion](docs/screenshots/dashboard-v2/leader-kill.gif)
 
 Killing the leader at 0.25x speed: the other two coordinators hold an election,
 a new leader takes over, and rendering carries on.
 
-![Killing the leader in slow motion](docs/screenshots/dashboard-v2/leader-kill.gif)
+## What is Raft?
 
-## What it does
+Raft is a way for a few machines to agree on one ordered list of changes (the
+log) even when some of them crash or lose touch. It is what keeps etcd,
+Consul, CockroachDB and many other systems consistent. It works in three parts:
+
+- **Leader election.** One coordinator is the leader. It sends heartbeats; if
+  the others stop hearing them, one becomes a candidate, starts a new term and
+  asks for votes. A majority of votes makes it the new leader.
+- **Log replication.** Every change goes through the leader, which copies it to
+  the others. Once a majority has stored it, the change is committed and can
+  never be lost.
+- **Safety.** A node only votes for a candidate whose log is at least as up to
+  date as its own, so a new leader always has every committed change.
+
+The [Raft paper](https://raft.github.io/raft.pdf) is short and readable. This
+project lets you see each of those rules happen.
+
+## Things to try
+
+Start it (see [Run it](#run-it)), drag the speed slider to 0.25x, then:
+
+1. **Kill the leader.** Click it in the network view, then Kill. Watch the
+   heartbeats stop, a follower time out, vote requests go out and a new leader
+   take over, usually within a few seconds.
+2. **Restart it.** It comes back from disk as a follower and catches up on the
+   log entries it missed.
+3. **Isolate a follower**, wait, then Heal. The cut-off node keeps timing out
+   and starting elections on its own.
+4. **Make a worker lie.** Its wrong tiles flash red and it gets caught, because
+   every tile needs two workers to agree.
+
+![The dashboard after a finished zoom: network view, the rendered frame, and controls](docs/screenshots/dashboard-polish/01-finished-frame-clean-1920x1080.png)
+
+## What is in it
 
 - **Raft, written by hand.** Leader election, log replication and safe restarts
   follow Figure 2 of the Raft paper. The Raft code takes time and randomness as
   inputs, so seeded simulations can replay a run exactly, and a safety checker
   verifies after every step that each term has at most one leader and that
   committed logs agree.
-- **Untrusted workers.** A tile counts only when two different workers return
-  byte-identical results. A worker whose result disagrees is caught and gets no
-  more tiles. When a worker stalls, its tile goes to another worker.
-- **Nothing lost on a crash.** Each coordinator saves its state with fsync
-  before it answers. Kill one mid-job and it rejoins from disk; kill the leader
-  and the cluster elects another and keeps rendering.
+- **Slow motion.** Slow the whole cluster down to 0.1x. Every node changes speed
+  at the same agreed moment, so slowing down doesn't trigger an election by
+  itself.
 - **Chaos built in.** Kill, restart, slow down or partition any node, make a
   worker lie, add workers, or start a new job, from the dashboard or the
   command line.
-- **Slow motion.** Slow the whole cluster down to 0.1x and follow an election
-  message by message. Every node changes speed at the same agreed moment, so
-  slowing down doesn't trigger an election by itself.
+- **Nothing lost on a crash.** Each coordinator saves its state with fsync
+  before it answers. Kill one mid-job and it rejoins from disk.
+- **Untrusted workers.** A tile counts only when two different workers return
+  byte-identical results. A worker whose result disagrees is caught and gets no
+  more tiles. When a worker stalls, its tile goes to another worker.
 
 ## Run it
 
