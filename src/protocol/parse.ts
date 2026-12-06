@@ -166,18 +166,21 @@ function readFinite(fields: Fields, key: string): number {
 function readMessage(value: unknown): Message {
   const fields = readObject(value, "message");
   switch (fields["type"]) {
-    case "vote-request": {
+    case "vote-request":
+    case "pre-vote-request": {
       expectFields(fields, ["lastLogIndex", "lastLogTerm"]);
       const envelope = readEnvelope(fields);
       const [lastLogIndex, lastLogTerm] = readPosition(fields, "lastLogIndex", "lastLogTerm");
       if (lastLogTerm >= envelope.term) throw new Malformed("lastLogTerm must be lower than term");
-      return { type: "vote-request", ...envelope, lastLogIndex, lastLogTerm };
+      return { type: fields["type"], ...envelope, lastLogIndex, lastLogTerm };
     }
     case "vote-reply":
+    case "pre-vote-reply":
       expectFields(fields, ["voteGranted"]);
       return {
-        type: "vote-reply",
-        ...readEnvelope(fields),
+        type: fields["type"],
+        // A pre-vote reply carries the replier's own term, which can still be 0.
+        ...readEnvelope(fields, fields["type"] === "pre-vote-reply" ? 0 : 1),
         voteGranted: readBoolean(fields, "voteGranted"),
       };
     case "append-entries-request": {
@@ -248,8 +251,8 @@ function expectKeys(fields: Fields, keys: string[], prefix = ""): void {
   }
 }
 
-function readEnvelope(fields: Fields): { term: number; from: string } {
-  const term = readInteger(fields, "term", 1);
+function readEnvelope(fields: Fields, minTerm = 1): { term: number; from: string } {
+  const term = readInteger(fields, "term", minTerm);
   const from = fields["from"];
   if (typeof from !== "string" || from === "") {
     throw new Malformed("from must be a non-empty string");

@@ -5,7 +5,7 @@ Every message that crosses the network is described here before it appears in
 
 ## Raft messages
 
-Coordinators exchange four messages. Each is one JSON object. The names and
+Coordinators exchange six messages. Each is one JSON object. The names and
 rules follow Raft (Ongaro and Ousterhout, figure 2).
 
 Every message has these fields:
@@ -13,7 +13,7 @@ Every message has these fields:
 | Field | Value |
 |---|---|
 | `type` | the message name, as in the headings below |
-| `term` | the sender's term, an integer of 1 or more |
+| `term` | the sender's term, an integer of 1 or more, except where a message below says otherwise |
 | `from` | the sending coordinator's id, a non-empty string |
 
 An index is a position in the log. The first log entry has index 1, and index 0
@@ -35,6 +35,50 @@ A coordinator standing for election asks for a vote in `term`.
 | Field | Value |
 |---|---|
 | `voteGranted` | boolean |
+
+### `pre-vote-request`
+
+Before standing for election, a coordinator asks whether it could win
+(pre-vote, Raft thesis §9.6). It sends this when its election timeout passes,
+without changing its own term or vote and without saving anything. Only once a
+quorum, itself included, grants it a pre-vote does it raise its term and send
+`vote-request`. A coordinator cut off by a partition never gets that quorum, so
+its term stays where it was and rejoining does not force an election.
+
+`term` here is the term the sender would stand in: its own term plus one. The
+receiver does not take it as the sender's term, so it never steps down for it.
+
+| Field | Value |
+|---|---|
+| `lastLogIndex` | as in `vote-request` |
+| `lastLogTerm` | as in `vote-request`. Lower than `term` |
+
+The receiver grants the pre-vote only if all of these hold:
+
+- `term` is above the receiver's own term;
+- the sender's log is at least as up to date as the receiver's, by the same
+  rule as a vote;
+- the receiver is not the leader, and has not heard from a leader of its
+  current term within the shortest election timeout.
+
+Granting changes neither the receiver's term nor its vote, and resets no timer.
+
+### `pre-vote-reply`
+
+| Field | Value |
+|---|---|
+| `voteGranted` | boolean |
+
+`term` is the replier's own term, which may be 0 here: a coordinator that has
+never seen a term can still answer. A reply with a term above the requester's
+makes the requester step down to that term, as with any message. The
+requester counts a granted pre-vote only while its pre-vote is open: from the
+election timeout that started it until it stands for election, hears from a
+leader, or moves to another term. A reply that arrives after that is ignored.
+Two pre-votes by one coordinator in the same term cannot be told apart, so a
+late grant from the earlier one counts towards the later one. At worst that
+starts an election one timeout after a quorum last allowed it; the election
+itself still needs real votes.
 
 ### `append-entries-request`
 

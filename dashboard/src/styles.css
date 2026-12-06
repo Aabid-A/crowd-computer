@@ -16,6 +16,8 @@
   /* Message kinds in the network view: muted, told apart from each other and
      from lime (live) and red (fault); each also has a shape and a label. */
   --msg-heartbeat: #8a93a3;
+  --msg-pre-vote-request: #ead9a6;
+  --msg-pre-vote: #d6c7f5;
   --msg-vote-request: #e0b04a;
   --msg-vote: #b591f0;
   --msg-append: #5fa8e0;

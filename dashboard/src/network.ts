@@ -1,7 +1,7 @@
 // The network view's model: where each node sits, and the message dots in
 // flight between them. Pure, so it is tested without a browser
 // (network.test.ts); NetworkPanel.tsx draws it.
-import type { MessageEvent, MessageKind } from "../../src/chaos/message-feed.js";
+import { ELECTION_KINDS, type MessageEvent, type MessageKind } from "../../src/chaos/message-feed.js";
 
 export interface Point {
   x: number;
@@ -51,8 +51,6 @@ export const TRAVEL_MS = 400;
 /** Dots in flight at most; the oldest heavy-traffic dots give way first. */
 export const MAX_DOTS = 300;
 
-const ELECTION: ReadonlySet<MessageKind> = new Set(["vote-request", "vote"]);
-
 export interface Dot {
   kind: MessageKind;
   from: string;
@@ -79,7 +77,7 @@ export class Flights {
   add(events: readonly MessageEvent[], now: number, speed: number): void {
     const duration = TRAVEL_MS / speed;
     for (const event of events) {
-      if (ELECTION.has(event.kind)) {
+      if (ELECTION_KINDS.has(event.kind)) {
         const start = Math.max(now, this.#nextElection);
         this.#nextElection = start + duration / 6;
         this.#dots.push({ ...event, start, duration });
@@ -98,7 +96,7 @@ export class Flights {
     if (this.#dots.length > MAX_DOTS) {
       const excess = this.#dots.length - MAX_DOTS;
       let dropped = 0;
-      this.#dots = this.#dots.filter((dot) => ELECTION.has(dot.kind) || dropped++ >= excess);
+      this.#dots = this.#dots.filter((dot) => ELECTION_KINDS.has(dot.kind) || dropped++ >= excess);
     }
   }
 

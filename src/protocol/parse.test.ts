@@ -18,6 +18,10 @@ const voteReply = {
   voteGranted: true,
 } satisfies Message;
 
+const preVoteRequest = { ...voteRequest, type: "pre-vote-request" } satisfies Message;
+
+const preVoteReply = { ...voteReply, type: "pre-vote-reply" } satisfies Message;
+
 const appendRequest = {
   type: "append-entries-request",
   term: 3,
@@ -60,7 +64,7 @@ function without(message: Message, field: string) {
 }
 
 describe("every message", () => {
-  const all = [voteRequest, voteReply, appendRequest, appendSuccess, appendFailure];
+  const all = [voteRequest, voteReply, preVoteRequest, preVoteReply, appendRequest, appendSuccess, appendFailure];
 
   it.each(all)("rejects $type with any field missing", (message) => {
     for (const field of Object.keys(message)) {
@@ -73,7 +77,8 @@ describe("every message", () => {
   });
 
   it.each(all)("rejects $type with a bad term or sender", (message) => {
-    for (const term of [0, -1, 1.5, "3", 2 ** 53]) {
+    const lowest = message.type === "pre-vote-reply" ? 0 : 1;
+    for (const term of [lowest - 1, -1, 1.5, "3", 2 ** 53]) {
       expect(parseMessage({ ...message, term }).ok, String(term)).toBe(false);
     }
     rejects({ ...message, from: "" }, "from must be a non-empty string");
@@ -111,6 +116,23 @@ describe("vote-reply", () => {
 
   it("rejects a non-boolean vote", () => {
     rejects({ ...voteReply, voteGranted: "true" }, "voteGranted must be a boolean");
+  });
+});
+
+describe("pre-vote-request", () => {
+  it("accepts a log or an empty one, checked like a vote request", () => {
+    accepts(preVoteRequest);
+    accepts({ ...preVoteRequest, lastLogIndex: 0, lastLogTerm: 0 });
+    rejects({ ...preVoteRequest, lastLogTerm: 3 }, "lastLogTerm must be lower than term");
+    rejects({ ...preVoteRequest, lastLogIndex: 0 }, "lastLogIndex and lastLogTerm must be both 0 or both above 0");
+  });
+});
+
+describe("pre-vote-reply", () => {
+  it("accepts a granted or refused pre-vote, from term 0 up", () => {
+    accepts(preVoteReply);
+    accepts({ ...preVoteReply, voteGranted: false, term: 0 });
+    rejects({ ...preVoteReply, voteGranted: 1 }, "voteGranted must be a boolean");
   });
 });
 

@@ -136,9 +136,10 @@ describe("Raft log replication messages", () => {
       ? { type: "append-entries-reply", term, from: "b", success: false }
       : { type: "append-entries-reply", term, from: "b", success: true, matchIndex };
 
-  /** Stands for election at the deadline and wins with the vote of "c". */
+  /** Stands for election at the deadline, with the pre-vote and then the vote of "c". */
   const electA = (node: Raft) => {
     node.tick(node.deadline);
+    node.receive(0, { type: "pre-vote-reply", term: node.currentTerm, from: "c", voteGranted: true });
     node.receive(0, { type: "vote-reply", term: node.currentTerm, from: "c", voteGranted: true });
     expect(node.role).toBe("leader");
   };
