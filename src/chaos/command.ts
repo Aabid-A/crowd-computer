@@ -2,8 +2,14 @@
 // cluster, and the partition filter the real transports apply.
 
 export type ChaosCommand =
-  /** Kills a coordinator or worker with SIGKILL. The cluster restarts coordinators. */
+  /** Kills a coordinator or worker with SIGKILL. It stays down until restarted. */
   | { type: "kill"; node: string }
+  /** Starts a coordinator or worker the cluster started before and is now down. */
+  | { type: "restart"; node: string }
+  /** Starts one more worker. */
+  | { type: "add-worker" }
+  /** Submits a new job: a Mandelbrot zoom, several frames. */
+  | { type: "new-job" }
   /** Makes a worker take `ms` per tile. */
   | { type: "slow"; worker: string; ms: number }
   /** Makes a worker return wrong results, or right ones again. */
@@ -21,6 +27,9 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export const USAGE = [
   "kill <node>",
+  "restart <node>",
+  "add-worker",
+  "new-job   a colour Mandelbrot zoom, several frames",
   "slow <worker> <ms per tile>",
   "lie <worker> [on|off]",
   "partition <group>|<group>...   e.g. a|b,c,worker-1",
@@ -41,7 +50,8 @@ export function parseChaosArgs(args: readonly string[]): Parsed<ChaosCommand> {
   const named = (name: string | undefined) => name !== undefined && NAME.test(name);
   switch (verb) {
     case "kill":
-      return rest.length === 1 && named(rest[0]) ? { ok: true, value: { type: "kill", node: rest[0]! } } : fail("usage: kill <node>");
+    case "restart":
+      return rest.length === 1 && named(rest[0]) ? { ok: true, value: { type: verb, node: rest[0]! } } : fail(`usage: ${verb} <node>`);
     case "slow": {
       const ms = Number(rest[1]);
       if (rest.length !== 2 || !named(rest[0]) || !Number.isInteger(ms) || ms < 0 || ms > 60_000) {
@@ -71,6 +81,8 @@ export function parseChaosArgs(args: readonly string[]): Parsed<ChaosCommand> {
     }
     case "heal":
     case "status":
+    case "add-worker":
+    case "new-job":
       return rest.length === 0 ? { ok: true, value: { type: verb } } : fail(`usage: ${verb}`);
     default:
       return fail(`unknown command\n${USAGE}`);
@@ -85,7 +97,8 @@ export function parseChaosCommand(value: unknown): Parsed<ChaosCommand> {
   const words = (): string[] | undefined => {
     switch (command["type"]) {
       case "kill":
-        return typeof node === "string" ? ["kill", node] : undefined;
+      case "restart":
+        return typeof node === "string" ? [command["type"], node] : undefined;
       case "slow":
         return typeof worker === "string" && typeof ms === "number" ? ["slow", worker, String(ms)] : undefined;
       case "lie":
@@ -99,6 +112,8 @@ export function parseChaosCommand(value: unknown): Parsed<ChaosCommand> {
       }
       case "heal":
       case "status":
+      case "add-worker":
+      case "new-job":
         return [command["type"]];
       default:
         return undefined;

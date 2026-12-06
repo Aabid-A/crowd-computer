@@ -13,6 +13,23 @@
   --live: #c6f35c;
   --live-dim: rgb(198 243 92 / 28%);
   --fault: #b3121b;
+  /* Message kinds in the network view: muted, told apart from each other and
+     from lime (live) and red (fault); each also has a shape and a label. */
+  --msg-heartbeat: #8a93a3;
+  --msg-vote-request: #e0b04a;
+  --msg-vote: #b591f0;
+  --msg-append: #5fa8e0;
+  --msg-lease: #56bfae;
+  --msg-result: #e391b8;
+  /* Worker tints: the same on a worker's card, its node and the tiles it renders. */
+  --worker-0: #7f9cc7;
+  --worker-1: #c79a7f;
+  --worker-2: #a08ac7;
+  --worker-3: #7fc0b4;
+  --worker-4: #c78aa8;
+  --worker-5: #b8b07a;
+  --worker-6: #8ab4cf;
+  --worker-7: #c7a3d6;
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -109,8 +126,11 @@ button:disabled { color: var(--faint); border-color: var(--line); cursor: not-al
 @keyframes fill { from { opacity: 0; } to { opacity: 1; } }
 .tile.open::before, .swatch.open::before { content: ""; width: 2px; height: 2px; background: var(--faint); }
 .swatch.open { display: grid; place-items: center; }
-.tile.leased { outline: 1px solid var(--live); outline-offset: -1px; background: var(--raised); }
-.tile.leased span { font-size: 9px; color: var(--live); line-height: 1; }
+.tile.leased { outline: 1px solid var(--tint, var(--line-strong)); outline-offset: -1px; background: color-mix(in srgb, var(--tint, var(--raised)) 32%, var(--bg)); }
+.tile.leased span { font-size: var(--text-xs); color: var(--ink); line-height: 1; }
+/* A tile verified while a liar's result was rejected flashes red once, then keeps its corner mark. */
+.tile.rejected.fills::before { content: ""; position: absolute; inset: 0; background: var(--fault); opacity: 0; animation: flash calc(1600ms / var(--speed)) var(--ease); pointer-events: none; z-index: 1; }
+@keyframes flash { 0%, 30% { opacity: 0.9; } 100% { opacity: 0; } }
 .tile.rejected::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--fault) transparent transparent; }
 .progress { font-size: var(--text-sm); color: var(--muted); }
 .progress .live { font-size: var(--text-lg); }
@@ -118,13 +138,23 @@ button:disabled { color: var(--faint); border-color: var(--line); cursor: not-al
 .legend li { display: flex; align-items: center; gap: var(--s2); }
 .swatch { width: 12px; height: 12px; border: 1px solid var(--line-strong); position: relative; overflow: hidden; }
 .swatch.verified { background: var(--muted); }
-.swatch.leased { border-color: var(--live); background: var(--raised); }
+.swatch.leased { border-color: var(--worker-0); background: color-mix(in srgb, var(--worker-0) 32%, var(--bg)); }
+.swatch.worker { border: 2px solid var(--tint); background: transparent; border-radius: var(--radius); }
 .swatch.open { background: var(--bg); }
 .swatch.rejected { background: var(--bg); }
 .swatch.rejected::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 6px 6px 0; border-color: transparent var(--fault) transparent transparent; }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .row .label { min-width: 88px; }
+.row.between { justify-content: space-between; }
+.row.between .label { min-width: 0; }
+.note { font-size: var(--text-xs); }
+.counter { font-size: var(--text-sm); color: var(--muted); }
+.counter .live { font-size: var(--text-lg); }
+button.primary { border-color: var(--live); color: var(--live); }
+button.primary:hover:not(:disabled) { background: var(--live); color: var(--bg); }
+button.primary:disabled { border-color: var(--line); color: var(--faint); }
+.network-canvas { display: block; width: 100%; height: 260px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--ink); height: 44px; }
 output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
 
@@ -138,7 +168,8 @@ output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
 }
 @media (min-width: 1100px) {
   .app { padding: var(--s6) var(--s8); gap: var(--s6); }
-  .layout { grid-template-columns: minmax(0, 1fr) 448px; grid-template-areas: "nodes frame" "log controls"; align-items: start; }
+  .layout { grid-template-columns: minmax(0, 1fr) 448px; grid-template-areas: "network frame" "nodes controls" "nodes log"; grid-template-rows: auto auto 1fr; align-items: start; }
+  .network { grid-area: network; }
   .nodes { grid-area: nodes; }
   .frame { grid-area: frame; }
   .controls { grid-area: controls; }

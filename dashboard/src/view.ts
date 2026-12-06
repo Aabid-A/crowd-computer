@@ -182,6 +182,9 @@ export interface FrameView {
   columns: number;
   tiles: TileView[];
   verified: number;
+  /** Which frame of a zoom this is, from 1, and of how many; 1 of 1 for a lone job. */
+  frame: number;
+  frames: number;
 }
 
 export interface Screen {
@@ -192,13 +195,15 @@ export interface Screen {
   coordinators: CoordinatorView[];
   workers: WorkerView[];
   frame: FrameView | undefined;
+  /** A zoom still rendering, if any; the cluster takes one at a time. */
+  zoomRendering: string | undefined;
 }
 
 export function screen(state: LiveState): Screen {
   const { status } = state;
   if (!status) {
     const kind = state.connection === "lost" ? "lost" : "connecting";
-    return { banner: { kind }, leader: undefined, term: undefined, speed: 1, coordinators: [], workers: [], frame: undefined };
+    return { banner: { kind }, leader: undefined, term: undefined, speed: 1, coordinators: [], workers: [], frame: undefined, zoomRendering: undefined };
   }
   const leader = leaderOf(status);
   const side = (name: string) => {
@@ -230,7 +235,7 @@ export function screen(state: LiveState): Screen {
       side: side(id),
     };
   });
-  const frame = frameView(state.frames[0], leases, (worker) => leader?.names.get(worker) ?? worker);
+  const frame = frameView(currentFrame(state.frames), leases, (worker) => leader?.names.get(worker) ?? worker);
   const banner: Banner = state.connection === "lost"
     ? { kind: "lost" }
     : status.partition
@@ -238,8 +243,23 @@ export function screen(state: LiveState): Screen {
       : frame
         ? { kind: "none" }
         : { kind: "empty" };
-  return { banner, leader: leader?.id, term: leader?.report.term, speed: status.speed, coordinators, workers, frame };
+  const zoomRendering = state.frames.find((f) => f.sequence && Object.keys(f.tiles).length < tileTotal(f.job))?.sequence?.name;
+  return { banner, leader: leader?.id, term: leader?.report.term, speed: status.speed, coordinators, workers, frame, zoomRendering };
 }
+
+/**
+ * The frame to draw: of the newest zoom (or else the newest job), the first
+ * frame still rendering, or its last frame once all are done.
+ */
+export function currentFrame(frames: readonly FrameState[]): FrameState | undefined {
+  const newest = frames.at(-1);
+  if (!newest) return undefined;
+  const name = newest.sequence?.name;
+  const group = name === undefined ? [newest] : frames.filter((frame) => frame.sequence?.name === name);
+  return group.find((frame) => Object.keys(frame.tiles).length < tileTotal(frame.job)) ?? group.at(-1);
+}
+
+const tileTotal = (job: FrameState["job"]) => Math.ceil(job.width / job.tileSize) * Math.ceil(job.height / job.tileSize);
 
 function frameView(frame: FrameState | undefined, leases: CoordinatorReport["leases"], name: (worker: string) => string): FrameView | undefined {
   if (!frame) return undefined;
@@ -252,7 +272,8 @@ function frameView(frame: FrameState | undefined, leases: CoordinatorReport["lea
     const holders = leases.filter((lease) => lease.job === job.id && lease.tile === index).map((lease) => lease.worker);
     return { index, state: holders.length > 0 ? "leased" : "open", workers: holders, rejected: [] };
   });
-  return { job, columns, tiles, verified: tiles.filter((tile) => tile.state === "verified").length };
+  const { frame: number, frames } = frame.sequence ?? { frame: 1, frames: 1 };
+  return { job, columns, tiles, verified: tiles.filter((tile) => tile.state === "verified").length, frame: number, frames };
 }
 
 /** The partition that cuts `node` off from every other node. */
@@ -261,15 +282,7 @@ export function isolate(status: ClusterStatus, node: string): string[][] {
   return [[node], others];
 }
 
-/** Grey levels for a tile's iteration counts, as RGBA in the dashboard's ink. */
-export function tilePixels(iterations: readonly number[], maxIterations: number): Uint8ClampedArray {
-  const ink = [241, 239, 236];
-  const pixels = new Uint8ClampedArray(iterations.length * 4);
-  iterations.forEach((n, i) => {
-    // The set is a bright silhouette; points outside it are dim, brighter
-    // near its edge. Logarithmic, since most escape within a few iterations.
-    const level = n >= maxIterations ? 0.85 : 0.16 + 0.5 * (Math.log1p(n) / Math.log1p(maxIterations));
-    pixels.set([ink[0]! * level, ink[1]! * level, ink[2]! * level, 255], i * 4);
-  });
-  return pixels;
+/** A worker's tint slot, stable for the run: its place in the cluster's worker list. */
+export function workerSlot(workers: readonly string[], worker: string): number {
+  return Math.max(0, workers.indexOf(worker));
 }

@@ -19,6 +19,13 @@ describe("chaos commands", () => {
     expect(parseChaosArgs(["speed", "0.25"])).toEqual({ ok: true, value: { type: "speed", scale: 0.25 } });
     expect(parseChaosCommand({ type: "speed", scale: 1 })).toEqual({ ok: true, value: { type: "speed", scale: 1 } });
     expect(parseChaosArgs(["status"])).toEqual({ ok: true, value: { type: "status" } });
+    expect(parseChaosArgs(["restart", "worker-2"])).toEqual({ ok: true, value: { type: "restart", node: "worker-2" } });
+    expect(parseChaosArgs(["add-worker"])).toEqual({ ok: true, value: { type: "add-worker" } });
+    expect(parseChaosArgs(["new-job"])).toEqual({ ok: true, value: { type: "new-job" } });
+    expect(parseChaosCommand({ type: "restart", node: "a" })).toEqual({ ok: true, value: { type: "restart", node: "a" } });
+    expect(parseChaosCommand({ type: "new-job" })).toEqual({ ok: true, value: { type: "new-job" } });
+    for (const bad of [["restart"], ["restart", "a b"], ["add-worker", "x"], ["new-job", "9"]]) expect(parseChaosArgs(bad).ok, bad.join(" ")).toBe(false);
+    expect(parseChaosCommand({ type: "restart", node: 7 }).ok).toBe(false);
   });
 
   it("rejects malformed commands", () => {

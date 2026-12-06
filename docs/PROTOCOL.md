@@ -95,6 +95,7 @@ A job description has these fields. Coordinates are those of the complex plane.
 | `centerX`, `centerY` | the point at the centre of the frame, finite numbers |
 | `pixelSize` | the width of one pixel, a finite number above 0 |
 | `maxIterations` | 1 to 1000 |
+| `smooth` | optional, `true` only: results carry smooth (fractional) iteration counts, below |
 
 Tiles are numbered from 0 in rows, left to right and top to bottom.
 
@@ -109,7 +110,21 @@ or for an unknown job, is skipped.
 | `tile` | the tile's number |
 | `workers` | the ids, as the leader knew them, of the workers whose results agreed: 2 to 16 distinct ids |
 | `rejected` | the ids of workers whose results for this tile disagreed with `iterations`: up to 16 distinct ids, none in `workers` |
-| `iterations` | the tile's iteration counts, row by row, each 0 to `maxIterations` |
+| `iterations` | the tile's values, row by row, as values text (below) |
+
+#### Values text
+
+A tile's values travel and are kept as one string, to keep results and the log
+small: the standard base64 (with `=` padding) of the values as unsigned 16-bit
+little-endian integers, row by row. A tile of 64x64 is 8 KiB of values and
+about 11 KiB of text.
+
+Without `smooth`, each value is an iteration count, 0 to `maxIterations`. With
+`smooth`, each value is a fixed-point smooth iteration count, 64 times the
+continuous count `n + 1 - log2(log2 |z_n|)` rounded to the nearest integer and
+clamped to 0 to `64 * maxIterations`; a point that never escapes is exactly
+`64 * maxIterations`. Colour is applied by whoever draws the values, never
+stored.
 
 #### Verification
 
@@ -154,7 +169,7 @@ lease that sends a heartbeat to the leader is given a tile if one is free.
 |---|---|
 | `job` | the job's id, from `assign` |
 | `tile` | the tile's number, from `assign` |
-| `iterations` | list of up to 4096 integers from 0 to 1000 |
+| `iterations` | values text, as for `tile-result`: up to 4096 values from 0 to 64000 |
 
 ### Coordinator to worker
 
@@ -191,6 +206,7 @@ message on its own. Whether a term is stale or a log matches is for Raft to
 decide.
 
 `parseWorkerMessage` and `parseCoordinatorReply` check worker messages the same
-way, and `parseCommand` checks a committed command. Whether a result has the
-right number of iterations for its tile, and whether a job and tile exist, is
+way, and `parseCommand` checks a committed command. Values text must be valid
+base64 of at most 4096 values. Whether a result has the right number of values
+for its tile, each in range for its job, and whether a job and tile exist, is
 for the scheduler to decide.

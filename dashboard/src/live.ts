@@ -3,18 +3,23 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ChaosCommand } from "../../src/chaos/command.js";
 import type { DashboardMessage } from "../../src/chaos/dashboard-messages.js";
+import { decodeValues } from "../../src/protocol/values.js";
+import { Flights } from "./network.js";
 import { initialState, reduce } from "./view.js";
 
 const RETRY_MS = 2000;
 
-/** Committed tiles' iteration counts, by "job/tile". Kept out of React state: they only feed canvases. */
-export type TileStore = Map<string, readonly number[]>;
+/** Committed tiles' values, by "job/tile". Kept out of React state: they only feed canvases. */
+export type TileStore = Map<string, Uint16Array>;
 
 export function useLive() {
   const [state, dispatch] = useReducer(reduce, initialState);
   const socket = useRef<WebSocket | undefined>(undefined);
   const tiles = useRef<TileStore>(new Map());
   const nextId = useRef(1);
+  /** Message dots in flight, for the network view. Kept out of React state: they only feed a canvas. */
+  const flights = useRef(new Flights());
+  const speed = useRef(1);
 
   useEffect(() => {
     let stopped = false;
@@ -25,8 +30,12 @@ export function useLive() {
       ws.onopen = () => dispatch({ type: "open" });
       ws.onmessage = (event) => {
         const message = JSON.parse(String(event.data)) as DashboardMessage;
-        if (message.type === "tile") tiles.current.set(`${message.job}/${message.tile}`, message.iterations);
-        else dispatch({ type: "message", message });
+        if (message.type === "tile") tiles.current.set(`${message.job}/${message.tile}`, decodeValues(message.iterations));
+        else if (message.type === "messages") flights.current.add(message.events, performance.now(), speed.current);
+        else {
+          if (message.type === "status") speed.current = message.status.speed;
+          dispatch({ type: "message", message });
+        }
       };
       ws.onclose = () => {
         if (stopped) return;
@@ -46,5 +55,5 @@ export function useLive() {
     socket.current?.send(JSON.stringify({ id: nextId.current++, command }));
   }, []);
 
-  return { state, tiles: tiles.current, send };
+  return { state, tiles: tiles.current, flights: flights.current, send };
 }

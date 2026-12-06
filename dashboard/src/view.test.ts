@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClusterStatus, CoordinatorReport, DashboardMessage, FrameState, WorkerReport } from "../../src/chaos/dashboard-messages.js";
-import { initialState, isolate, reduce, screen, tilePixels, type LiveState } from "./view.js";
+import { currentFrame, initialState, isolate, reduce, screen, workerSlot, type LiveState } from "./view.js";
 
 const coordinator = (role: CoordinatorReport["role"], term: number, extra: Partial<CoordinatorReport> = {}): CoordinatorReport => ({
   kind: "coordinator", pid: 1, role, term, leaderId: null, commitIndex: 3, heartbeats: {}, leases: [], liars: [], jobs: {}, workerPorts: {}, ...extra,
@@ -97,8 +97,26 @@ describe("dashboard view", () => {
     expect(state.events.map((e) => e.text)).toEqual(["Refused: no such node", "w2 caught as a liar"]);
   });
 
-  it("shades tile pixels: the set bright, escaped points dim", () => {
-    expect([...tilePixels([9, 0], 9)]).toEqual([205, 203, 201, 255, 39, 38, 38, 255]);
-    expect([...tilePixels([3], 15)]).toEqual([99, 98, 97, 255]);
+  it("draws the newest zoom's first unfinished frame, with its frame counter", () => {
+    const zoom = (frame: number, done: number): FrameState => ({
+      job: { ...job, id: `z-${frame}` },
+      tiles: Object.fromEntries(Array.from({ length: done }, (_, tile) => [tile, { workers: ["w1", "w2"], rejected: [] }])),
+      sequence: { name: "z", frame, frames: 3 },
+    });
+    expect(currentFrame([])).toBeUndefined();
+    expect(currentFrame([frames[0]!, zoom(1, 2), zoom(2, 1), zoom(3, 0)])?.job.id).toBe("z-2");
+    expect(currentFrame([frames[0]!, zoom(1, 2), zoom(2, 2), zoom(3, 2)])?.job.id).toBe("z-3");
+    const state = reduce(after(steady), message({ type: "status", status: steady, frames: [frames[0]!, zoom(1, 2), zoom(2, 0), zoom(3, 0)] }));
+    expect(screen(state).frame).toMatchObject({ frame: 2, frames: 3, verified: 0 });
+    expect(screen(after(steady)).frame).toMatchObject({ frame: 1, frames: 1 });
+    // One zoom at a time: New job waits while one renders.
+    expect(screen(state).zoomRendering).toBe("z");
+    const finished = reduce(after(steady), message({ type: "status", status: steady, frames: [zoom(1, 2), zoom(2, 2), zoom(3, 2)] }));
+    expect(screen(finished).zoomRendering).toBeUndefined();
+  });
+
+  it("gives each worker a stable tint slot", () => {
+    expect(workerSlot(["worker-1", "worker-2"], "worker-2")).toBe(1);
+    expect(workerSlot(["worker-1"], "unknown")).toBe(0);
   });
 });

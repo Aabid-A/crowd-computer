@@ -52,6 +52,8 @@ interface CoordinatorHooks {
   onCommit?: (index: number, entry: Readonly<LogEntry>) => void;
   /** Called with what each committed job or tile result changed, such as a finished frame. */
   onJob?: (event: CommitEvent) => void;
+  /** Called with each message this coordinator sends another, for the dashboard's network view. */
+  onSend?: (to: NodeId, message: Message) => void;
 }
 
 export interface CoordinatorOptions extends CoordinatorHooks {
@@ -164,6 +166,7 @@ export function runCoordinator({
   onChange,
   onCommit,
   onJob,
+  onSend,
 }: CoordinatorCoreOptions): CoordinatorCore {
   const raft = new Raft({ id, coordinators, random, store, now: clock.now(), timing });
   const scheduler = new Scheduler({ random, leaseMs: work.leaseMs });
@@ -195,7 +198,10 @@ export function runCoordinator({
   /** Sends a step's messages, applies commits, keeps leases and members, and sets the next timer. */
   const run = (out: Outbound[]) => {
     if (stopped) return;
-    for (const { to, message } of out) endpoint.send(to, message);
+    for (const { to, message } of out) {
+      endpoint.send(to, message);
+      onSend?.(to, message);
+    }
     if (raft.role !== last.role || raft.currentTerm !== last.term || raft.leaderId !== last.leaderId) {
       // Leases and members live on the leader only; a new leader starts afresh.
       if (last.role === "leader") {

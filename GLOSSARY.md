@@ -78,3 +78,11 @@ _Avoid_: Cheater, bad worker
 **Straggler**:
 A worker or tile that is alive but far slower than expected.
 _Avoid_: Laggard, slow node
+
+**Zoom**:
+A job of several frames closing in on one point of the Mandelbrot set, each frame submitted as its own `job` command and named `<zoom>-<n>`. The cluster renders one zoom at a time.
+_Avoid_: Animation, sequence
+
+**Values text**:
+A tile's values as one string: base64 of unsigned 16-bit little-endian integers, row by row (docs/PROTOCOL.md). Iteration counts, or smooth counts in 64ths for a smooth job.
+_Avoid_: Iterations array, pixels

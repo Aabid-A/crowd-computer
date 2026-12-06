@@ -74,4 +74,34 @@ describe("ScaledClock", () => {
     expect(() => clock.setScale(0)).toThrow(RangeError);
     expect(() => clock.setScale(Number.NaN)).toThrow(RangeError);
   });
+
+  it("switches at an agreed base instant, and a later change replaces one still waiting", () => {
+    const base = new SimulatedClock();
+    const clock = new ScaledClock(base);
+    clock.setScale(0.5, 100);
+    base.advance(100);
+    expect(clock.now()).toBe(100);
+    clock.setScale(0.1, 300);
+    clock.setScale(0.25, 200);
+    base.advance(100);
+    expect(clock.scale).toBe(0.25);
+    base.advance(200);
+    expect(clock.scale).toBe(0.25);
+    expect(clock.now()).toBe(100 + 50 + 50);
+    // An instant already past applies at once.
+    clock.setScale(1, 0);
+    expect(clock.scale).toBe(1);
+  });
+
+  it("shows a timer its due time even when base-time rounding falls short", () => {
+    const base = new SimulatedClock();
+    const clock = new ScaledClock(base);
+    base.advance(5000.123);
+    clock.setScale(0.3);
+    const seen: number[] = [];
+    const due = clock.now() + 77.7;
+    clock.setTimer(due - clock.now(), () => seen.push(clock.now()));
+    base.advance(1000);
+    expect(seen[0]).toBeGreaterThanOrEqual(due);
+  });
 });

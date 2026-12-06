@@ -72,8 +72,8 @@ export interface DashboardOptions {
   everyMs: number;
   /** The cluster's state; the `status` and `frames` of a status message. */
   snapshot: () => Omit<Extract<DashboardMessage, { type: "status" }>, "type">;
-  /** A committed tile's iteration counts. */
-  iterations: (job: string, tile: number) => readonly number[] | undefined;
+  /** A committed tile's values text. */
+  iterations: (job: string, tile: number) => string | undefined;
   /** Runs a chaos command, as the control socket does. */
   handle: (command: ChaosCommand) => Promise<ReplyBody>;
 }
@@ -82,6 +82,8 @@ export interface Dashboard {
   /** The URL to open, token included. */
   url: string;
   port: number;
+  /** Sends a message to every open dashboard, such as the latest message events. */
+  broadcast(message: DashboardMessage): void;
   close(): Promise<void>;
 }
 
@@ -145,7 +147,7 @@ export async function serveDashboard(options: DashboardOptions): Promise<Dashboa
           const iterations = sent.has(key) ? undefined : options.iterations(frame.job.id, tile);
           if (!iterations) continue;
           sent.add(key);
-          put({ type: "tile", job: frame.job.id, tile, iterations: [...iterations] });
+          put({ type: "tile", job: frame.job.id, tile, iterations });
         }
       }
       put({ type: "status", status, frames });
@@ -183,6 +185,10 @@ export async function serveDashboard(options: DashboardOptions): Promise<Dashboa
   return {
     port,
     url: `http://127.0.0.1:${port}/?token=${token}`,
+    broadcast(message) {
+      const text = JSON.stringify(message);
+      for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(text);
+    },
     close: () =>
       new Promise((done) => {
         for (const ws of sockets.clients) ws.terminate();

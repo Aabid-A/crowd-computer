@@ -24,7 +24,7 @@ export interface WorkerOptions {
   /** How long a tile takes before its result is sent, or a function giving it per tile. 0 by default. */
   computeMs?: number | (() => number);
   /** Computes a tile. Replace it to make a worker that returns wrong results. */
-  compute?: (job: JobSpec, tile: number) => number[];
+  compute?: (job: JobSpec, tile: number) => string;
   /** Called with each tile the worker finishes. */
   onTile?: (job: JobSpec, tile: number) => void;
 }

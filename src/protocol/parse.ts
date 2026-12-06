@@ -6,6 +6,7 @@ import type {
   Message,
   WorkerMessage,
 } from "./messages.js";
+import { isValuesText } from "./values.js";
 
 export type ParseResult<M = Message> = { ok: true; message: M } | { ok: false; error: string };
 
@@ -108,7 +109,9 @@ function readCommand(value: unknown): Command {
 function readJob(value: unknown): JobSpec {
   const fields = readObject(value, "job");
   const keys = ["id", "width", "height", "tileSize", "centerX", "centerY", "pixelSize", "maxIterations"];
-  expectKeys(fields, keys, "job: ");
+  const smooth = Object.hasOwn(fields, "smooth");
+  if (smooth && fields["smooth"] !== true) throw new Malformed("job: smooth must be true if present");
+  expectKeys(fields, smooth ? [...keys, "smooth"] : keys, "job: ");
   const pixelSize = readFinite(fields, "pixelSize");
   if (pixelSize <= 0) throw new Malformed("job: pixelSize must be above 0");
   return {
@@ -120,22 +123,17 @@ function readJob(value: unknown): JobSpec {
     centerY: readFinite(fields, "centerY"),
     pixelSize,
     maxIterations: readInteger(fields, "maxIterations", 1, "job: ", LIMITS.maxIterations),
+    ...(smooth && { smooth: true as const }),
   };
 }
 
-function readIterations(fields: Fields): number[] {
+/** Values text: base64 of at most a full tile of Uint16s. Ranges are for the scheduler, which knows the job. */
+function readIterations(fields: Fields): string {
   const value = fields["iterations"];
-  if (!Array.isArray(value) || value.length > LIMITS.tileSize ** 2) {
-    throw new Malformed(`iterations must be a list of at most ${LIMITS.tileSize ** 2} integers`);
+  if (typeof value !== "string" || !isValuesText(value, LIMITS.tileSize ** 2)) {
+    throw new Malformed(`iterations must be values text: base64 of at most ${LIMITS.tileSize ** 2} 16-bit values`);
   }
-  const iterations: number[] = [];
-  for (const item of value as unknown[]) {
-    if (typeof item !== "number" || !Number.isInteger(item) || item < 0 || item > LIMITS.maxIterations) {
-      throw new Malformed(`iterations must be integers from 0 to ${LIMITS.maxIterations}`);
-    }
-    iterations.push(item);
-  }
-  return iterations;
+  return value;
 }
 
 /** A list of `min` to `LIMITS.workersPerTile` distinct ids. */

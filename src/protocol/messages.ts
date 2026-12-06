@@ -49,6 +49,8 @@ export interface JobSpec {
   centerY: number;
   pixelSize: number;
   maxIterations: number;
+  /** Results carry smooth iteration counts, in 64ths; see docs/PROTOCOL.md. */
+  smooth?: true;
 }
 
 export interface JobCommand {
@@ -64,7 +66,8 @@ export interface TileResultCommand {
   workers: string[];
   /** Workers whose results disagreed with `iterations`. */
   rejected: string[];
-  iterations: number[];
+  /** Values text: the tile's values as base64 of little-endian Uint16s. */
+  iterations: string;
 }
 
 export type Command = JobCommand | TileResultCommand;
@@ -79,7 +82,8 @@ export interface TileResult {
   type: "result";
   job: string;
   tile: number;
-  iterations: number[];
+  /** Values text, as in TileResultCommand. */
+  iterations: string;
 }
 
 /** What a worker sends a coordinator. */

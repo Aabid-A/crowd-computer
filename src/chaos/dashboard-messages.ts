@@ -2,6 +2,7 @@
 // what each node started by scripts/cluster.ts reports. Types only, so the
 // dashboard in the browser can import them.
 import type { JobSpec } from "../protocol/messages.js";
+import type { MessageEvent } from "./message-feed.js";
 
 export interface CoordinatorReport {
   kind: "coordinator";
@@ -56,6 +57,8 @@ export interface ClusterStatus {
 /** A job's committed tiles: which workers' results agreed, and which disagreed. */
 export interface FrameState {
   job: JobSpec;
+  /** For a frame of a zoom the cluster submitted: which one, from 1, of how many. */
+  sequence?: { name: string; frame: number; frames: number };
   tiles: Record<number, { workers: string[]; rejected: string[] }>;
 }
 
@@ -64,9 +67,11 @@ export type ReplyBody = { ok: true; did: string; status?: unknown } | { ok: fals
 /** From the bridge to the dashboard. */
 export type DashboardMessage =
   | { type: "status"; status: ClusterStatus; frames: FrameState[] }
-  /** A committed tile's iteration counts, sent once per connection. */
-  | { type: "tile"; job: string; tile: number; iterations: number[] }
-  | { type: "reply"; id: number; reply: ReplyBody };
+  /** A committed tile's values text (docs/PROTOCOL.md), sent once per connection. */
+  | { type: "tile"; job: string; tile: number; iterations: string }
+  | { type: "reply"; id: number; reply: ReplyBody }
+  /** Messages nodes sent since the last of these, for the network view; see src/chaos/message-feed.ts. */
+  | { type: "messages"; events: MessageEvent[] };
 
 /** From the dashboard to the bridge: a chaos command, as for the control socket. */
 export interface DashboardRequest {
