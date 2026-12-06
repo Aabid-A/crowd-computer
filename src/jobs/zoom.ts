@@ -31,6 +31,19 @@ export function zoomSequence(name: string, frames: number = ZOOM.frames): JobSpe
 }
 
 /**
+ * Which frame of which zoom a job is, from its id alone (`<name>-<frame>`, as
+ * zoomSequence names them), or undefined for a job that is not a zoom frame.
+ * Read from the id, not remembered, so a zoom replayed from the log after the
+ * cluster restarts still counts its frames.
+ */
+export function zoomFrame(jobId: string): { name: string; frame: number; frames: number } | undefined {
+  const match = /^(zoom-[0-9a-z]+)-(\d+)$/.exec(jobId);
+  const frame = Number(match?.[2]);
+  if (!match || !(frame >= 1 && frame <= ZOOM.frames)) return undefined;
+  return { name: match[1]!, frame, frames: ZOOM.frames };
+}
+
+/**
  * The name of a zoom among `zooms` with a frame not yet fully committed, if
  * any, from how many tiles of each job have committed. A zoom adds about 3 MB
  * to the log, so the cluster runs one at a time.

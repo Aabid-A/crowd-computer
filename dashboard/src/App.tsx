@@ -2,23 +2,20 @@
 // frame's tiles, coordinators and workers, chaos controls and a log, redrawn
 // from what the bridge sends.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { ChaosCommand } from "../../src/chaos/command.js";
 import { SPEED } from "../../src/chaos/command.js";
 import { colourValues } from "../../src/jobs/mandelbrot.js";
 import { useLive, type TileStore } from "./live.js";
+import { ActionButtons, type Send } from "./ActionButtons.js";
+import { coordinatorActions, isSlow, workerActions, type NodeAction } from "./actions.js";
 import { NetworkPanel } from "./NetworkPanel.js";
-import { isolate, screen, workerSlot, type Connection, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
+import { screen, workerSlot, type Connection, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
 
-/** What Slow sets a worker to, against the cluster's normal 300 ms per tile. */
-const SLOW_MS = 3000;
-const NORMAL_MS = 300;
-
-type Send = (command: ChaosCommand) => void;
 
 export function App() {
   const { state, tiles, flights, send } = useLive();
   const view = screen(state);
   const live = state.connection === "live" && state.status !== undefined;
+  const liveStatus = live ? state.status : undefined;
   return (
     <div className="app" style={{ "--speed": view.speed } as CSSProperties}>
       <header className="bar">
@@ -33,7 +30,7 @@ export function App() {
       <BannerLine banner={view.banner} onHeal={() => send({ type: "heal" })} />
       <main className={`layout ${state.connection === "lost" ? "stale" : ""}`}>
         <section className="panel network" aria-label="Network">
-          <NetworkPanel view={view} flights={flights} />
+          <NetworkPanel view={view} flights={flights} status={liveStatus} send={send} />
         </section>
         <section className="panel frame" aria-label="Frame">
           <FramePanel frame={view.frame} tiles={tiles} workers={state.status?.workers ?? []} waiting={state.status === undefined ? state.connection : undefined} />
@@ -53,19 +50,23 @@ export function App() {
           </div>
         </section>
         <section className="panel nodes" aria-label="Nodes">
-          <h2 className="label">Coordinators</h2>
-          <ul className="cards">
-            {view.coordinators.map((c) => (
-              <CoordinatorCard key={c.id} node={c} send={send} disabled={!live} onIsolate={() => state.status && send({ type: "partition", groups: isolate(state.status, c.id) })} />
-            ))}
-          </ul>
-          <div className="row between">
-            <h2 className="label">Workers</h2>
-            <button type="button" disabled={!live} onClick={() => send({ type: "add-worker" })}>Add worker</button>
+          <div className="group">
+            <div className="row between">
+              <h2 className="label">Coordinators</h2>
+            </div>
+            <ul className="cards">
+              {view.coordinators.map((c) => <CoordinatorCard key={c.id} node={c} actions={coordinatorActions(c, liveStatus)} send={send} />)}
+            </ul>
           </div>
-          <ul className="cards">
-            {view.workers.map((w, n) => <WorkerCard key={w.id} node={w} slot={n} send={send} disabled={!live} />)}
-          </ul>
+          <div className="group">
+            <div className="row between">
+              <h2 className="label">Workers</h2>
+              <button type="button" disabled={!live} onClick={() => send({ type: "add-worker" })}>Add worker</button>
+            </div>
+            <ul className="cards">
+              {view.workers.map((w, n) => <WorkerCard key={w.id} node={w} slot={n} actions={workerActions(w, live)} send={send} />)}
+            </ul>
+          </div>
           {view.coordinators.length === 0 && <p className="muted">Waiting for the first report from the cluster.</p>}
         </section>
         <section className="panel log" aria-label="Log">
@@ -126,9 +127,8 @@ function SideTag({ side }: { side: number | undefined }) {
   return side === undefined ? null : <span className="tag fault">Side {side}</span>;
 }
 
-function CoordinatorCard({ node, send, disabled, onIsolate }: { node: CoordinatorView; send: Send; disabled: boolean; onIsolate: () => void }) {
+function CoordinatorCard({ node, actions, send }: { node: CoordinatorView; actions: NodeAction[]; send: Send }) {
   const down = node.state === "down" || node.state === "starting";
-  const dead = node.state === "down";
   const leader = node.state === "leader" && !node.staleLeader;
   return (
     <li className={`card ${node.state === "down" ? "down" : ""} ${leader ? "leader" : ""}`}>
@@ -146,20 +146,13 @@ function CoordinatorCard({ node, send, disabled, onIsolate }: { node: Coordinato
         <dd>{node.commitIndex ?? "-"}</dd>
       </dl>
       <div className="tags"><SideTag side={node.side} /></div>
-      <div className="actions">
-        {dead ? (
-          <button type="button" disabled={disabled} onClick={() => send({ type: "restart", node: node.id })}>Restart</button>
-        ) : (
-          <button type="button" disabled={disabled || down} onClick={() => send({ type: "kill", node: node.id })}>Kill</button>
-        )}
-        <button type="button" disabled={disabled || down || node.side !== undefined} onClick={onIsolate}>Isolate</button>
-      </div>
+      <ActionButtons actions={actions} send={send} />
     </li>
   );
 }
 
-function WorkerCard({ node, slot, send, disabled }: { node: WorkerView; slot: number; send: Send; disabled: boolean }) {
-  const slow = (node.msPerTile ?? 0) >= SLOW_MS;
+function WorkerCard({ node, slot, actions, send }: { node: WorkerView; slot: number; actions: NodeAction[]; send: Send }) {
+  const slow = isSlow(node);
   const liar = node.lying || node.caught;
   return (
     <li className={`card ${node.down ? "down" : ""}`} style={tint(slot)}>
@@ -185,19 +178,7 @@ function WorkerCard({ node, slot, send, disabled }: { node: WorkerView; slot: nu
         {slow && <span className="tag">Slow</span>}
         <SideTag side={node.side} />
       </div>
-      <div className="actions">
-        {node.down ? (
-          <button type="button" disabled={disabled} onClick={() => send({ type: "restart", node: node.id })}>Restart</button>
-        ) : (
-          <button type="button" disabled={disabled || node.starting} onClick={() => send({ type: "kill", node: node.id })}>Kill</button>
-        )}
-        <button type="button" disabled={disabled || node.down || node.starting} onClick={() => send({ type: "slow", worker: node.id, ms: slow ? NORMAL_MS : SLOW_MS })}>
-          {slow ? "Restore pace" : "Slow"}
-        </button>
-        <button type="button" disabled={disabled || node.down || node.starting} onClick={() => send({ type: "lie", worker: node.id, on: !node.lying })}>
-          {node.lying ? "Stop lying" : "Lie"}
-        </button>
-      </div>
+      <ActionButtons actions={actions} send={send} />
     </li>
   );
 }
@@ -259,7 +240,9 @@ function Tile({ tile, frame, slot, iterations }: { tile: TileView; frame: FrameV
   return (
     <div className={`tile ${tile.state} ${tile.rejected.length ? "rejected" : ""} ${verifiedAtLoad.current ? "" : "fills"}`} style={tile.state === "leased" ? tint(slot) : undefined} title={label} aria-label={label} role="img">
       {tile.state === "verified" && <canvas ref={canvas} width={size} height={size} />}
-      {tile.state === "leased" && <span className="mono">{tile.workers.map((w) => w.replace(/^worker-/, "w")).join(" ")}</span>}
+      {/* The tile's grid lines, on top of its pixels; they fade once it is verified, so a finished frame shows clean. */}
+      <span className="edges" aria-hidden />
+      {tile.state === "leased" && <span className="who mono">{tile.workers.map((w) => w.replace(/^worker-/, "w")).join(" ")}</span>}
     </div>
   );
 }

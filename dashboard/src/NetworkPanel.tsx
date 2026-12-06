@@ -2,9 +2,14 @@
 // travelling along the link for each message (or bundle of heavy-traffic
 // messages). Each message kind has its own colour and shape, named in the
 // legend; election messages are also labelled in flight in slow motion.
-import { useEffect, useRef } from "react";
+// Each node is also a button: clicking it, or Enter on it, opens a menu of its
+// actions beside it, the same ones its card has.
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import type { ClusterStatus } from "../../src/chaos/dashboard-messages.js";
 import { MESSAGE_KINDS, type MessageKind } from "../../src/chaos/message-feed.js";
-import { layout, type Flights, type Point } from "./network.js";
+import { ActionButtons, type Send } from "./ActionButtons.js";
+import { coordinatorActions, workerActions } from "./actions.js";
+import { layout, menuPlace, NODE_HIT, type Flights, type Point } from "./network.js";
 import type { Screen } from "./view.js";
 
 const LABELS: Record<MessageKind, string> = {
@@ -17,7 +22,6 @@ const LABELS: Record<MessageKind, string> = {
 };
 /** Election dots carry their name in flight at this speed and slower. */
 const LABEL_AT_SPEED = 0.5;
-const HEIGHT = { narrow: 260, wide: 420 };
 const WORKER_TINTS = 8;
 
 type Shape = "dot" | "diamond" | "triangle" | "square" | "ring" | "box";
@@ -86,6 +90,17 @@ function LegendShape({ kind }: { kind: MessageKind }) {
   );
 }
 
+/** The ring around the node whose menu is open. */
+function ring(c: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number, colour: string): void {
+  c.beginPath();
+  c.roundRect(x, y, width, height, radius);
+  c.lineWidth = 1;
+  c.strokeStyle = colour;
+  c.setLineDash([2, 3]);
+  c.stroke();
+  c.setLineDash([]);
+}
+
 function pill(c: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, ink: string): void {
   c.font = "500 10px ui-monospace, Menlo, monospace";
   const width = c.measureText(text).width + 12;
@@ -99,11 +114,14 @@ function pill(c: CanvasRenderingContext2D, text: string, x: number, y: number, f
   c.fillText(text, x, y + 0.5);
 }
 
-export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights }) {
+export function NetworkPanel({ view, flights, status, send }: { view: Screen; flights: Flights; status: ClusterStatus | undefined; send: Send }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  // The latest view, read by the animation loop without restarting it.
-  const latest = useRef(view);
-  latest.current = view;
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  /** The node whose menu is open. */
+  const [open, setOpen] = useState<string | undefined>(undefined);
+  // The latest view and open menu, read by the animation loop without restarting it.
+  const latest = useRef({ view, open });
+  latest.current = { view, open };
 
   useEffect(() => {
     const element = canvas.current;
@@ -121,15 +139,16 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
     const tints = Array.from({ length: WORKER_TINTS }, (_, n) => token(`--worker-${n}`));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     let size = { width: 0, height: 0 };
+    // The canvas takes its size from the stylesheet, which grows it on wide screens.
     const resize = () => {
       const width = element.clientWidth;
-      const height = width < 560 ? HEIGHT.narrow : HEIGHT.wide;
+      const height = element.clientHeight;
       const ratio = window.devicePixelRatio || 1;
       element.height = height * ratio;
       element.width = width * ratio;
-      element.style.height = `${height}px`;
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       size = { width, height };
+      setSize(size);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(element);
@@ -138,7 +157,7 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
     let frame = 0;
     const draw = () => {
       frame = requestAnimationFrame(draw);
-      const { coordinators, workers, speed } = latest.current;
+      const { view: { coordinators, workers, speed }, open } = latest.current;
       const places = layout(coordinators.map((c) => c.id), workers.map((w) => w.id), size.width, size.height);
       const at = (id: string): Point | undefined => places.get(id);
       context.clearRect(0, 0, size.width, size.height);
@@ -177,14 +196,13 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
         const y = from.y + (to.y - from.y) * t;
         drawShape(context, SHAPES[dot.kind], x, y, 5, colours[dot.kind]);
         const election = dot.kind === "vote-request" || dot.kind === "vote";
-        const note = election && speed <= LABEL_AT_SPEED ? LABELS[dot.kind] : dot.count > 1 ? `x${dot.count}` : "";
-        if (note) {
+        if (election && speed <= LABEL_AT_SPEED) {
           context.font = "500 10px ui-monospace, Menlo, monospace";
           context.textAlign = "left";
           context.textBaseline = "middle";
-          context.fillStyle = election ? colours[dot.kind] : muted;
+          context.fillStyle = colours[dot.kind];
           // Election labels sit above or below their dot by direction, so a vote and its request don't overlap.
-          context.fillText(note, x + 9, election && dot.from > dot.to ? y + 12 : y - 9);
+          context.fillText(LABELS[dot.kind], x + 9, dot.from > dot.to ? y + 12 : y - 9);
         }
       }
 
@@ -208,6 +226,7 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
         context.textBaseline = "middle";
         context.font = "500 13px ui-monospace, Menlo, monospace";
         context.fillText(node.id, p.x, p.y);
+        if (node.id === open) ring(context, p.x - 24, p.y - 24, 48, 48, 24, ink);
         if (down) pill(context, "DOWN", p.x, p.y + 32, fault, ink);
         else if (leader) pill(context, "LEADER", p.x, p.y + 32, live, panel);
         else if (node.state === "candidate") pill(context, "CANDIDATE", p.x, p.y + 32, ink, panel);
@@ -228,6 +247,7 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
         context.textBaseline = "middle";
         context.font = "500 12px ui-monospace, Menlo, monospace";
         context.fillText(node.id.replace(/^worker-/, "w"), p.x, p.y);
+        if (node.id === open) ring(context, p.x - 30, p.y - 18, 60, 36, 6, ink);
         if (node.down) pill(context, "DOWN", p.x, p.y - 24, fault, ink);
         else if (node.caught) pill(context, "LIAR", p.x, p.y - 24, fault, ink);
       });
@@ -239,14 +259,79 @@ export function NetworkPanel({ view, flights }: { view: Screen; flights: Flights
     };
   }, [flights]);
 
+  // Escape, or a click anywhere but the menu or a node, closes the menu; focus goes back to its node.
+  const menu = useRef<HTMLDivElement>(null);
+  const nodeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const closeMenu = () => {
+    if (open) nodeButtons.current.get(open)?.focus();
+    setOpen(undefined);
+  };
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!menu.current?.contains(target) && !target.closest("[data-node]")) setOpen(undefined);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  const places = layout(view.coordinators.map((c) => c.id), view.workers.map((w) => w.id), size.width, size.height);
+  const nodes = [
+    ...view.coordinators.map((node) => ({ id: node.id, kind: "coordinator" as const, role: node.state === "starting" ? "starting" : node.staleLeader ? "leader, cut off" : node.state, actions: coordinatorActions(node, status) })),
+    ...view.workers.map((node) => ({ id: node.id, kind: "worker" as const, role: node.down ? "killed" : node.starting ? "starting" : "worker", actions: workerActions(node, status !== undefined) })),
+  ];
+  const chosen = nodes.find((node) => node.id === open);
+  const at = chosen && places.get(chosen.id);
   const summary = `${view.coordinators.length} coordinators, ${view.workers.length} workers${view.leader ? `, ${view.leader} leads` : ", no leader"}`;
   return (
     <>
       <div className="row between">
         <h2 className="label">Network</h2>
-        <span className="mono muted note">dots run at {view.speed}x</span>
+        <span className="mono muted note">dots run at {view.speed}x · click a node for its actions</span>
       </div>
-      <canvas ref={canvas} className="network-canvas" role="img" aria-label={`Network: ${summary}. Messages move between nodes as dots.`} />
+      <div className="network-stage">
+        <canvas ref={canvas} className="network-canvas" role="img" aria-label={`Network: ${summary}. Messages move between nodes as dots.`} />
+        {nodes.map((node) => {
+          const p = places.get(node.id);
+          if (!p || size.width === 0) return null;
+          const hit = NODE_HIT[node.kind];
+          return (
+            <button
+              key={node.id}
+              ref={(element) => {
+                if (element) nodeButtons.current.set(node.id, element);
+                else nodeButtons.current.delete(node.id);
+              }}
+              type="button"
+              className="node-hit"
+              data-node={node.id}
+              aria-haspopup="dialog"
+              aria-expanded={open === node.id}
+              aria-label={`${node.id}, ${node.kind}, ${node.role}: actions`}
+              style={{ left: p.x - hit.width / 2, top: p.y - hit.height / 2, width: hit.width, height: hit.height }}
+              onClick={() => setOpen(open === node.id ? undefined : node.id)}
+            />
+          );
+        })}
+        {chosen && at && (
+          <div ref={menu} className="node-menu" role="dialog" aria-label={`${chosen.id} actions`} style={menuPlace(at, chosen.kind, size) as CSSProperties}>
+            <p className="node-menu-head">
+              <span className="name mono">{chosen.id}</span>
+              <span className="role">{chosen.role}</span>
+            </p>
+            <ActionButtons actions={chosen.actions} send={send} onDone={closeMenu} />
+          </div>
+        )}
+      </div>
       <ul className="legend mono" aria-label="Message kinds">
         {MESSAGE_KINDS.map((kind) => (
           <li key={kind}>

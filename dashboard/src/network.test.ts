@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Flights, layout, MAX_DOTS, TRAVEL_MS } from "./network.js";
+import { Flights, layout, MAX_DOTS, menuPlace, TRAVEL_MS } from "./network.js";
 
 const vote = (from: string, to: string) => ({ kind: "vote" as const, from, to, count: 1 });
 const beat = (count = 1) => ({ kind: "heartbeat" as const, from: "a", to: "b", count });
@@ -46,5 +46,13 @@ describe("network view", () => {
     for (let n = 0; n < MAX_DOTS + 100; n++) flights.add([{ kind: "result", from: `w${n}`, to: "a", count: 1 }], 0, 1);
     expect(flights.size).toBe(MAX_DOTS);
     expect(flights.at(1).some((dot) => dot.kind === "vote")).toBe(true);
+  });
+
+  it("opens a node's menu beside a coordinator and above a worker, on the side with room", () => {
+    const canvas = { width: 1000, height: 500 };
+    expect(menuPlace({ x: 200, y: 160 }, "coordinator", canvas)).toEqual({ left: 232, top: 136 });
+    expect(menuPlace({ x: 800, y: 160 }, "coordinator", canvas)).toEqual({ right: 232, top: 136 });
+    expect(menuPlace({ x: 40, y: 460 }, "worker", canvas)).toEqual({ left: 10, bottom: 78 });
+    expect(menuPlace({ x: 960, y: 460 }, "worker", canvas)).toEqual({ right: 10, bottom: 78 });
   });
 });
