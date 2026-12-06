@@ -1,6 +1,16 @@
-import type { LogEntry, Message } from "./messages.js";
+import type {
+  Command,
+  CoordinatorReply,
+  JobSpec,
+  LogEntry,
+  Message,
+  WorkerMessage,
+} from "./messages.js";
 
-export type ParseResult = { ok: true; message: Message } | { ok: false; error: string };
+export type ParseResult<M = Message> = { ok: true; message: M } | { ok: false; error: string };
+
+/** Limits from docs/PROTOCOL.md that keep a tile result well under the frame limit. */
+export const LIMITS = { frameSide: 4096, tileSize: 64, maxIterations: 1000, idLength: 64 } as const;
 
 class Malformed extends Error {}
 
@@ -8,12 +18,133 @@ type Fields = Record<string, unknown>;
 
 /** Checks a decoded JSON value from the network against docs/PROTOCOL.md. */
 export function parseMessage(value: unknown): ParseResult {
+  return parseWith(readMessage, value);
+}
+
+/** Checks what a worker sent. Workers are untrusted. */
+export function parseWorkerMessage(value: unknown): ParseResult<WorkerMessage> {
+  return parseWith(readWorkerMessage, value);
+}
+
+/** Checks what a coordinator sent a worker. */
+export function parseCoordinatorReply(value: unknown): ParseResult<CoordinatorReply> {
+  return parseWith(readCoordinatorReply, value);
+}
+
+/** Checks a committed log entry's command; other values are not commands. */
+export function parseCommand(value: unknown): ParseResult<Command> {
+  return parseWith(readCommand, value);
+}
+
+function parseWith<M>(read: (value: unknown) => M, value: unknown): ParseResult<M> {
   try {
-    return { ok: true, message: readMessage(value) };
+    return { ok: true, message: read(value) };
   } catch (error) {
     if (error instanceof Malformed) return { ok: false, error: error.message };
     throw error;
   }
+}
+
+function readWorkerMessage(value: unknown): WorkerMessage {
+  const fields = readObject(value, "message");
+  switch (fields["type"]) {
+    case "heartbeat":
+      expectKeys(fields, ["type"]);
+      return { type: "heartbeat" };
+    case "result":
+      expectKeys(fields, ["type", "job", "tile", "iterations"]);
+      return {
+        type: "result",
+        job: readId(fields, "job"),
+        tile: readInteger(fields, "tile", 0),
+        iterations: readIterations(fields),
+      };
+    default:
+      throw new Malformed("unknown message type");
+  }
+}
+
+function readCoordinatorReply(value: unknown): CoordinatorReply {
+  const fields = readObject(value, "message");
+  switch (fields["type"]) {
+    case "assign":
+      expectKeys(fields, ["type", "job", "tile"]);
+      return { type: "assign", job: readJob(fields["job"]), tile: readInteger(fields, "tile", 0) };
+    case "leader": {
+      expectKeys(fields, ["type", "leader"]);
+      const leader = fields["leader"] === null ? null : readId(fields, "leader");
+      return { type: "leader", leader };
+    }
+    default:
+      throw new Malformed("unknown message type");
+  }
+}
+
+function readCommand(value: unknown): Command {
+  const fields = readObject(value, "command");
+  switch (fields["type"]) {
+    case "job":
+      expectKeys(fields, ["type", "job"]);
+      return { type: "job", job: readJob(fields["job"]) };
+    case "tile-result":
+      expectKeys(fields, ["type", "job", "tile", "worker", "iterations"]);
+      return {
+        type: "tile-result",
+        job: readId(fields, "job"),
+        tile: readInteger(fields, "tile", 0),
+        worker: readId(fields, "worker"),
+        iterations: readIterations(fields),
+      };
+    default:
+      throw new Malformed("unknown command type");
+  }
+}
+
+function readJob(value: unknown): JobSpec {
+  const fields = readObject(value, "job");
+  const keys = ["id", "width", "height", "tileSize", "centerX", "centerY", "pixelSize", "maxIterations"];
+  expectKeys(fields, keys, "job: ");
+  const pixelSize = readFinite(fields, "pixelSize");
+  if (pixelSize <= 0) throw new Malformed("job: pixelSize must be above 0");
+  return {
+    id: readId(fields, "id"),
+    width: readInteger(fields, "width", 1, "job: ", LIMITS.frameSide),
+    height: readInteger(fields, "height", 1, "job: ", LIMITS.frameSide),
+    tileSize: readInteger(fields, "tileSize", 1, "job: ", LIMITS.tileSize),
+    centerX: readFinite(fields, "centerX"),
+    centerY: readFinite(fields, "centerY"),
+    pixelSize,
+    maxIterations: readInteger(fields, "maxIterations", 1, "job: ", LIMITS.maxIterations),
+  };
+}
+
+function readIterations(fields: Fields): number[] {
+  const value = fields["iterations"];
+  if (!Array.isArray(value) || value.length > LIMITS.tileSize ** 2) {
+    throw new Malformed(`iterations must be a list of at most ${LIMITS.tileSize ** 2} integers`);
+  }
+  const iterations: number[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "number" || !Number.isInteger(item) || item < 0 || item > LIMITS.maxIterations) {
+      throw new Malformed(`iterations must be integers from 0 to ${LIMITS.maxIterations}`);
+    }
+    iterations.push(item);
+  }
+  return iterations;
+}
+
+function readId(fields: Fields, key: string): string {
+  const value = fields[key];
+  if (typeof value !== "string" || value === "" || value.length > LIMITS.idLength) {
+    throw new Malformed(`${key} must be a non-empty string of at most ${LIMITS.idLength} characters`);
+  }
+  return value;
+}
+
+function readFinite(fields: Fields, key: string): number {
+  const value = fields[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Malformed(`${key} must be a finite number`);
+  return value;
 }
 
 function readMessage(value: unknown): Message {
@@ -120,10 +251,11 @@ function readPosition(fields: Fields, indexKey: string, termKey: string): [numbe
   return [index, term];
 }
 
-function readInteger(fields: Fields, key: string, min: number, prefix = ""): number {
+function readInteger(fields: Fields, key: string, min: number, prefix = "", max = Number.MAX_SAFE_INTEGER): number {
   const value = fields[key];
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min) {
-    throw new Malformed(`${prefix}${key} must be an integer of at least ${min}`);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? `of at least ${min}` : `from ${min} to ${max}`;
+    throw new Malformed(`${prefix}${key} must be an integer ${range}`);
   }
   return value;
 }

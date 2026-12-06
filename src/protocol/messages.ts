@@ -36,3 +36,65 @@ export type AppendEntriesReply = Envelope & { type: "append-entries-reply" } & (
   );
 
 export type Message = VoteRequest | VoteReply | AppendEntriesRequest | AppendEntriesReply;
+
+// Log entry commands.
+
+/** A job: one Mandelbrot frame and how it splits into tiles. */
+export interface JobSpec {
+  id: string;
+  width: number;
+  height: number;
+  tileSize: number;
+  centerX: number;
+  centerY: number;
+  pixelSize: number;
+  maxIterations: number;
+}
+
+export interface JobCommand {
+  type: "job";
+  job: JobSpec;
+}
+
+export interface TileResultCommand {
+  type: "tile-result";
+  job: string;
+  tile: number;
+  worker: string;
+  iterations: number[];
+}
+
+export type Command = JobCommand | TileResultCommand;
+
+// Worker messages.
+
+export interface Heartbeat {
+  type: "heartbeat";
+}
+
+export interface TileResult {
+  type: "result";
+  job: string;
+  tile: number;
+  iterations: number[];
+}
+
+/** What a worker sends a coordinator. */
+export type WorkerMessage = Heartbeat | TileResult;
+
+export interface Assign {
+  type: "assign";
+  job: JobSpec;
+  tile: number;
+}
+
+export interface LeaderHint {
+  type: "leader";
+  leader: string | null;
+}
+
+/** What a coordinator sends a worker. */
+export type CoordinatorReply = Assign | LeaderHint;
+
+/** Anything sent between a worker and a coordinator, either way. */
+export type WorkerChannelMessage = WorkerMessage | CoordinatorReply;
