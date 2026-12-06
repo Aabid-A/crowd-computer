@@ -120,3 +120,7 @@ Every change went through an issue, a pull request with tests and screenshots,
 and a separate review, with protected `main` and required CI. Coding agents
 did the building, following [`AGENTS.md`](AGENTS.md). Terms are in
 [`GLOSSARY.md`](GLOSSARY.md) and decisions in [`docs/adr/`](docs/adr/).
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
