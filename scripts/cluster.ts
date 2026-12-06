@@ -25,6 +25,7 @@ import { writePng } from "../src/coordinator/frame-image.js";
 import { startCoordinator, systemClock } from "../src/coordinator/node.js";
 import { assembleFrame, shade, tileCount } from "../src/jobs/mandelbrot.js";
 import type { JobSpec } from "../src/protocol/messages.js";
+import { applySpeed, SPEED_VARIABLE, speedChange, startingSpeed, type SpeedChange } from "../src/chaos/speed.js";
 import { ScaledClock } from "../src/transport/clock.js";
 import { ADDRESSES, CONTROL_SOCKET, DASHBOARD_PORT, STATUS_EVERY_MS, WORKER_ADDRESSES } from "./addresses.js";
 
@@ -60,7 +61,7 @@ function runCoordinator(id: string): void {
   }
   const partition = new PartitionFilter();
   // Every timer and timestamp of this coordinator runs on it, so the speed command slows it down whole.
-  const clock = new ScaledClock(systemClock);
+  const clock = new ScaledClock(systemClock, startingSpeed(process.env));
   /** Tiles committed and in total, by job. */
   const progress = new Map<string, { done: number; total: number }>();
   const coordinator = startCoordinator({
@@ -105,11 +106,11 @@ function runCoordinator(id: string): void {
   });
   const { term, log: entries } = coordinator.status();
   log(`pid ${process.pid} started from saved state: term ${term}, ${entries.length} log entries`);
-  process.on("message", (message: { chaos?: ChaosCommand }) => {
+  process.on("message", (message: { chaos?: ChaosCommand; speed?: SpeedChange }) => {
+    if (message.speed) return applySpeed(clock, message.speed);
     const command = message.chaos;
     if (command?.type === "partition") partition.set(command.groups);
     else if (command?.type === "heal") partition.heal();
-    else if (command?.type === "speed") clock.setScale(command.scale);
     else return;
     log(`chaos: ${command.type} applied`);
   });
@@ -156,7 +157,6 @@ function runCluster(): void {
     });
     child.on("exit", () => children.get(name) === child && statuses.delete(name));
     if (partition) child.send({ chaos: partition });
-    if (speed.scale !== 1) child.send({ chaos: speed });
   };
   /** Sends a chaos command to every node still running. */
   const broadcast = (command: ChaosCommand) => {
@@ -165,7 +165,7 @@ function runCluster(): void {
   // One per run, reused by restarts, so only this run's coordinators can join.
   const env = { ...process.env, [TOKEN_VARIABLE]: randomBytes(32).toString("hex") };
   const spawn = (id: string) => {
-    const child = fork(fileURLToPath(import.meta.url), [id], { execArgv: ["--import", "tsx"], env });
+    const child = fork(fileURLToPath(import.meta.url), [id], { execArgv: ["--import", "tsx"], env: { ...env, [SPEED_VARIABLE]: String(speed.scale) } });
     watch(id, child);
     child.on("exit", (code, signal) => {
       if (stopping) return;
@@ -181,7 +181,7 @@ function runCluster(): void {
   for (let n = 1; n <= WORKERS; n++) {
     const name = `worker-${n}`;
     workerNames.push(name);
-    const child = fork(workerScript, [name, String(WORKER_MS_PER_TILE)], { execArgv: ["--import", "tsx"] });
+    const child = fork(workerScript, [name, String(WORKER_MS_PER_TILE)], { execArgv: ["--import", "tsx"], env: { ...process.env, [SPEED_VARIABLE]: String(speed.scale) } });
     watch(name, child);
     child.on("exit", (code, signal) => !stopping && console.log(`[cluster] ${name} exited (${signal ?? code}); not restarting`));
   }
@@ -221,10 +221,13 @@ function runCluster(): void {
         partition = undefined;
         broadcast(command);
         return { ok: true, did: "healed: every node reaches every other" };
-      case "speed":
+      case "speed": {
         speed = command;
-        broadcast(command);
+        // One agreed instant for every node, so none runs at the old speed while another runs at the new.
+        const change = speedChange(command.scale, Date.now());
+        for (const child of children.values()) if (child.connected) child.send({ speed: change });
         return { ok: true, did: `every node now runs at ${command.scale}x speed` };
+      }
       case "status":
         return { ok: true, did: "status", status: clusterStatus() };
     }

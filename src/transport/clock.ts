@@ -66,6 +66,14 @@ export class ScaledClock implements Clock {
   /** The scaled time and base time when the scale last changed. */
   #origin: { scaled: number; base: number };
   readonly #timers = new Set<ScaledTimer>();
+  /**
+   * The latest due time of a timer that has run. `now` never reads below it,
+   * so a timer's callback sees its due time even when converting to and from
+   * base time rounds a hair short; otherwise a node re-arms for 1e-12 ms and
+   * a simulated base clock never moves on.
+   */
+  #reached = -Infinity;
+  #cancelPending = () => {};
 
   constructor(base: Clock, scale = 1) {
     this.#base = base;
@@ -78,7 +86,7 @@ export class ScaledClock implements Clock {
   }
 
   now(): number {
-    return this.#origin.scaled + (this.#base.now() - this.#origin.base) * this.#scale;
+    return Math.max(this.#reached, this.#origin.scaled + (this.#base.now() - this.#origin.base) * this.#scale);
   }
 
   setTimer(delayMs: number, run: () => void): () => void {
@@ -91,9 +99,28 @@ export class ScaledClock implements Clock {
     };
   }
 
-  /** Sets the speed, greater than 0; 1 is real time. */
-  setScale(scale: number): void {
+  /**
+   * Sets the speed, greater than 0; 1 is real time. With `atBase`, a time on
+   * the base clock, the change waits until then, so nodes sharing a base
+   * clock all switch at the same instant. A later call replaces a change
+   * still waiting.
+   */
+  setScale(scale: number, atBase?: number): void {
     if (!(scale > 0) || !Number.isFinite(scale)) throw new RangeError(`scale must be a positive number, not ${scale}`);
+    this.#cancelPending();
+    this.#cancelPending = () => {};
+    const wait = atBase === undefined ? 0 : atBase - this.#base.now();
+    if (wait > 0) {
+      this.#cancelPending = this.#base.setTimer(wait, () => {
+        this.#cancelPending = () => {};
+        this.#rescale(scale);
+      });
+      return;
+    }
+    this.#rescale(scale);
+  }
+
+  #rescale(scale: number): void {
     this.#origin = { scaled: this.now(), base: this.#base.now() };
     this.#scale = scale;
     for (const timer of this.#timers) {
@@ -105,6 +132,7 @@ export class ScaledClock implements Clock {
   #arm(timer: ScaledTimer): void {
     timer.cancel = this.#base.setTimer((timer.at - this.now()) / this.#scale, () => {
       this.#timers.delete(timer);
+      this.#reached = Math.max(this.#reached, timer.at);
       timer.run();
     });
   }
