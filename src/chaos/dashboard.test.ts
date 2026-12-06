@@ -104,6 +104,8 @@ describe("dashboard bridge", () => {
     ws.send("null");
     ws.send("[1]x");
     await expect.poll(() => messages.filter((m) => m.type === "reply").length).toBe(4);
+    dashboard.broadcast({ type: "messages", events: [{ kind: "vote", from: "b", to: "a", count: 1 }] });
+    await expect.poll(() => messages.filter((m) => m.type === "messages")).toEqual([{ type: "messages", events: [{ kind: "vote", from: "b", to: "a", count: 1 }] }]);
     ws.close();
 
     expect(messages.slice(0, 2).map((m) => m.type)).toEqual(["tile", "status"]);

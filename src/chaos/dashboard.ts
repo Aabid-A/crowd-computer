@@ -82,6 +82,8 @@ export interface Dashboard {
   /** The URL to open, token included. */
   url: string;
   port: number;
+  /** Sends a message to every open dashboard, such as the latest message events. */
+  broadcast(message: DashboardMessage): void;
   close(): Promise<void>;
 }
 
@@ -183,6 +185,10 @@ export async function serveDashboard(options: DashboardOptions): Promise<Dashboa
   return {
     port,
     url: `http://127.0.0.1:${port}/?token=${token}`,
+    broadcast(message) {
+      const text = JSON.stringify(message);
+      for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(text);
+    },
     close: () =>
       new Promise((done) => {
         for (const ws of sockets.clients) ws.terminate();

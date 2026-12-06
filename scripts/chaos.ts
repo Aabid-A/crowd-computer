@@ -1,5 +1,8 @@
 // Injects failures into a cluster that scripts/cluster.ts is running:
-//   npm run chaos -- kill <node>
+//   npm run chaos -- kill <node>                      it stays down until restarted
+//   npm run chaos -- restart <node>
+//   npm run chaos -- add-worker
+//   npm run chaos -- new-job                          a colour Mandelbrot zoom, several frames
 //   npm run chaos -- slow <worker> <ms per tile>
 //   npm run chaos -- lie <worker> [on|off]
 //   npm run chaos -- partition <group>|<group>      e.g. "a|b,c,worker-1"
