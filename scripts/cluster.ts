@@ -23,6 +23,7 @@ import { PartitionFilter, type ChaosCommand } from "../src/chaos/command.js";
 import { kindOf, MessageFeed, parseMessageEvents } from "../src/chaos/message-feed.js";
 import { serveControl, type ControlReply } from "../src/chaos/control.js";
 import { serveDashboard } from "../src/chaos/dashboard.js";
+import { NodeReports } from "../src/chaos/reports.js";
 import { NodeSlots } from "../src/chaos/slots.js";
 import type { ClusterStatus, CoordinatorReport, FrameState, NodeReport } from "../src/chaos/dashboard-messages.js";
 import { writePng } from "../src/coordinator/frame-image.js";
@@ -162,7 +163,7 @@ function runCoordinator(id: string): void {
 function runCluster(): void {
   const isWorker = (name: string) => !Object.hasOwn(ADDRESSES, name);
   /** Each node's latest report, for `chaos status`. */
-  const statuses = new Map<string, NodeReport>();
+  const statuses = new NodeReports<ChildProcess, NodeReport>();
   /** The partition in force, sent again to a restarted coordinator. */
   let partition: Extract<ChaosCommand, { type: "partition" }> | undefined;
   /** How fast the cluster runs, sent again to a restarted coordinator. */
@@ -176,7 +177,7 @@ function runCluster(): void {
   let stopping = false;
   const watch = (name: string, child: ChildProcess) => {
     child.on("message", (message: { status?: NodeReport; job?: JobSpec; tile?: TileReport; messages?: unknown }) => {
-      if (message.status !== undefined) statuses.set(name, message.status);
+      if (message.status !== undefined) statuses.set(name, child, message.status);
       if (message.messages !== undefined) feed.merge(parseMessageEvents(message.messages));
       if (message.job && !frames.has(message.job.id)) frames.set(message.job.id, { job: message.job, tiles: {}, iterations: new Map() });
       const tile = message.tile;
@@ -187,7 +188,7 @@ function runCluster(): void {
         frame.iterations.set(tile.tile, tile.iterations);
       }
     });
-    child.on("exit", () => slots.live(name) === child && statuses.delete(name));
+    child.on("exit", () => statuses.exited(name, child));
     if (partition) child.send({ chaos: partition });
     if (zoomJobs.length && !isWorker(name)) child.send({ jobs: zoomJobs });
   };
@@ -322,7 +323,7 @@ function runCluster(): void {
     coordinators: Object.keys(ADDRESSES),
     workers: workerNames,
     down: slots.names().filter((name) => !slots.live(name)?.connected),
-    nodes: Object.fromEntries(statuses),
+    nodes: Object.fromEntries(statuses.entries()),
   });
   mkdirSync(DATA_DIR, { recursive: true });
   const control = serveControl(CONTROL_SOCKET, handle).then((server) => {
