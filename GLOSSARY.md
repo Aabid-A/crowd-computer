@@ -71,6 +71,10 @@ _Avoid_: Ping, keepalive
 A worker's time-limited claim on a tile; when it expires the tile can be given to another worker.
 _Avoid_: Lock, reservation
 
+**Liar**:
+A worker caught returning a result that disagrees with the verified one; the leader gives it no more tiles.
+_Avoid_: Cheater, bad worker
+
 **Straggler**:
 A worker or tile that is alive but far slower than expected.
 _Avoid_: Laggard, slow node

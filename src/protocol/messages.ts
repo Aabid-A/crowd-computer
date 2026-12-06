@@ -60,7 +60,10 @@ export interface TileResultCommand {
   type: "tile-result";
   job: string;
   tile: number;
-  worker: string;
+  /** The workers whose results agreed, at least two. */
+  workers: string[];
+  /** Workers whose results disagreed with `iterations`. */
+  rejected: string[];
   iterations: number[];
 }
 

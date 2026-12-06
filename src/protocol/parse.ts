@@ -10,7 +10,7 @@ import type {
 export type ParseResult<M = Message> = { ok: true; message: M } | { ok: false; error: string };
 
 /** Limits from docs/PROTOCOL.md that keep a tile result well under the frame limit. */
-export const LIMITS = { frameSide: 4096, tileSize: 64, maxIterations: 1000, idLength: 64 } as const;
+export const LIMITS = { frameSide: 4096, tileSize: 64, maxIterations: 1000, idLength: 64, workersPerTile: 16 } as const;
 
 class Malformed extends Error {}
 
@@ -86,15 +86,20 @@ function readCommand(value: unknown): Command {
     case "job":
       expectKeys(fields, ["type", "job"]);
       return { type: "job", job: readJob(fields["job"]) };
-    case "tile-result":
-      expectKeys(fields, ["type", "job", "tile", "worker", "iterations"]);
+    case "tile-result": {
+      expectKeys(fields, ["type", "job", "tile", "workers", "rejected", "iterations"]);
+      const workers = readIds(fields, "workers", 2);
+      const rejected = readIds(fields, "rejected", 0);
+      if (rejected.some((worker) => workers.includes(worker))) throw new Malformed("rejected must not name a worker in workers");
       return {
         type: "tile-result",
         job: readId(fields, "job"),
         tile: readInteger(fields, "tile", 0),
-        worker: readId(fields, "worker"),
+        workers,
+        rejected,
         iterations: readIterations(fields),
       };
+    }
     default:
       throw new Malformed("unknown command type");
   }
@@ -131,6 +136,19 @@ function readIterations(fields: Fields): number[] {
     iterations.push(item);
   }
   return iterations;
+}
+
+/** A list of `min` to `LIMITS.workersPerTile` distinct ids. */
+function readIds(fields: Fields, key: string, min: number): string[] {
+  const value = fields[key];
+  const message = `${key} must be a list of ${min} to ${LIMITS.workersPerTile} distinct ids`;
+  if (!Array.isArray(value) || value.length < min || value.length > LIMITS.workersPerTile) throw new Malformed(message);
+  const ids: string[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "string" || item === "" || item.length > LIMITS.idLength || ids.includes(item)) throw new Malformed(message);
+    ids.push(item);
+  }
+  return ids;
 }
 
 function readId(fields: Fields, key: string): string {

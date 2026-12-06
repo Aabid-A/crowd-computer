@@ -6,7 +6,7 @@ import { SimulatedClock } from "../transport/clock.js";
 import { seededRandom } from "../transport/random.js";
 import { SimulatedTransport } from "../transport/simulated.js";
 import type { Endpoint, NodeId, Receive, Transport } from "../transport/transport.js";
-import { startWorker, type Worker } from "../worker/worker.js";
+import { startWorker, type Worker, type WorkerOptions } from "../worker/worker.js";
 import { assembleFrame } from "../jobs/mandelbrot.js";
 import { runCoordinator } from "./node.js";
 
@@ -78,10 +78,11 @@ export function simulateRender(seed: number) {
     restart(id: NodeId) {
       start(id);
     },
-    /** Starts a worker that takes `computeMs` per tile. */
-    addWorker(id: NodeId, computeMs = 200) {
+    /** Starts a worker that takes `computeMs` per tile, computing with `compute` if given (such as a liar's). */
+    addWorker(id: NodeId, computeMs = 200, compute?: WorkerOptions["compute"]) {
       const random = seededRandom(seed * 7 + workers.size);
-      workers.set(id, startWorker({ id, coordinators: COORDINATORS, transport: workerTransport, clock, random, computeMs }));
+      const options = { id, coordinators: COORDINATORS, transport: workerTransport, clock, random, computeMs };
+      workers.set(id, startWorker({ ...options, ...(compute && { compute }) }));
     },
     /** Kills a worker: it stops without a word, mid-tile or not. */
     killWorker(id: NodeId) {

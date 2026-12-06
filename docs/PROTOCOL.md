@@ -100,15 +100,36 @@ Tiles are numbered from 0 in rows, left to right and top to bottom.
 
 ### `tile-result`
 
-A tile's iteration counts, as a worker returned them. A result for a tile that
-already has one, or for an unknown job, is skipped.
+A tile's verified iteration counts. A result for a tile that already has one,
+or for an unknown job, is skipped.
 
 | Field | Value |
 |---|---|
 | `job` | the job's id |
 | `tile` | the tile's number |
-| `worker` | the id the leader knew the worker by, kept for later checks |
+| `workers` | the ids, as the leader knew them, of the workers whose results agreed: 2 to 16 distinct ids |
+| `rejected` | the ids of workers whose results for this tile disagreed with `iterations`: up to 16 distinct ids, none in `workers` |
 | `iterations` | the tile's iteration counts, row by row, each 0 to `maxIterations` |
+
+#### Verification
+
+Workers may return wrong results, so the leader proposes a `tile-result` only
+once two results from distinct workers are byte-equal. Until then it leases the
+tile to more workers, picking which tiles a worker double-checks at random. A
+worker whose result disagrees with the agreed one is named in `rejected`, and
+the leader that caught it gives it no more tiles. Results waiting for a match
+and caught workers live on the leader only, because each coordinator names
+its worker connections itself; a new leader starts the tile's check again and
+catches liars afresh.
+
+This assumes most workers are honest. Liars that agree with each other, by
+returning the same wrong result, can get a wrong tile committed: verification
+catches independent liars, not colluding ones.
+
+A leased tile whose worker takes more than three times the median tile time is
+a straggler: the leader leases it to another worker as well, and the first
+verified result wins. Results that arrive after the tile is verified are
+ignored.
 
 ## Worker messages
 
@@ -157,7 +178,9 @@ leader.
 | `leader` | the leader's id, or `null` while there is none |
 
 A worker that hears nothing from its coordinator for four heartbeat intervals,
-or hears `null`, tries another coordinator.
+or hears `null`, tries another coordinator. A leader that has not heard from a
+quorum within the longest election timeout answers `null` and leases nothing,
+so workers leave a leader cut off by a partition.
 
 ## Validation
 

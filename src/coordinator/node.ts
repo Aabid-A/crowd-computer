@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEntry, Message, WorkerChannelMessage } from "../protocol/messages.js";
 import { parseCommand, parseMessage } from "../protocol/parse.js";
-import { Raft, type Outbound, type Role, type Timing } from "../raft/raft.js";
+import { DEFAULT_TIMING, Raft, type Outbound, type Role, type Timing } from "../raft/raft.js";
 import type { Store } from "../raft/store.js";
 import type { Clock } from "../transport/clock.js";
 import { seededRandom, type Random } from "../transport/random.js";
@@ -65,6 +65,8 @@ export interface CoordinatorOptions extends CoordinatorHooks {
   token: string;
   /** Called if the coordinator cannot listen on its address. Throws by default. */
   onListenError?: (address: string, error: Error) => void;
+  /** Whether a message may pass from one coordinator to another; a chaos partition. */
+  reaches?: (from: NodeId, to: NodeId) => boolean;
 }
 
 export interface Coordinator {
@@ -85,13 +87,15 @@ export function startCoordinator({
   onListenError = (_address, error) => {
     throw error;
   },
+  reaches,
   ...hooks
-}: CoordinatorOptions): Coordinator {
+}: CoordinatorOptions): Coordinator & Pick<CoordinatorCore, "scheduler" | "membership"> {
   mkdirSync(dataDir, { recursive: true });
   const transport = new WebSocketTransport<Message>({
     addresses,
     token,
     onListenError: (_id, address, error) => onListenError(address, error),
+    ...(reaches && { reaches }),
     parse: (value) => {
       const parsed = parseMessage(value);
       return parsed.ok ? parsed.message : undefined;
@@ -120,6 +124,12 @@ export function startCoordinator({
   };
 }
 
+export type CoordinatorCore = Omit<Coordinator, "stop"> & {
+  stop(): void;
+  readonly scheduler: Scheduler;
+  readonly membership: Membership;
+};
+
 export interface CoordinatorCoreOptions extends CoordinatorHooks {
   id: NodeId;
   coordinators: NodeId[];
@@ -144,13 +154,13 @@ export function runCoordinator({
   store,
   transport,
   workers,
-  timing,
+  timing = DEFAULT_TIMING,
   work = DEFAULT_WORK_TIMING,
   onChange,
   onCommit,
   onJob,
-}: CoordinatorCoreOptions): Omit<Coordinator, "stop"> & { stop(): void; readonly scheduler: Scheduler } {
-  const raft = new Raft({ id, coordinators, random, store, now: clock.now(), ...(timing && { timing }) });
+}: CoordinatorCoreOptions): CoordinatorCore {
+  const raft = new Raft({ id, coordinators, random, store, now: clock.now(), timing });
   const scheduler = new Scheduler({ random, leaseMs: work.leaseMs });
   const membership = new Membership({ timeoutMs: work.workerTimeoutMs });
 
@@ -162,6 +172,16 @@ export function runCoordinator({
     commitIndex: raft.commitIndex,
     log: raft.log,
   });
+  /** When each other coordinator was last heard from. */
+  const heardAt = new Map<NodeId, number>();
+  /**
+   * Whether this coordinator heard from a quorum, itself included, within the
+   * longest election timeout. A leader cut off by a partition is not, so it
+   * stops leasing tiles and sends its workers elsewhere.
+   */
+  const inQuorum = (now: number) =>
+    1 + [...heardAt.values()].filter((at) => now - at <= timing.electionTimeoutMs.max).length >
+    coordinators.length / 2;
   let stopped = false;
   let cancelTimer = () => {};
   let lastApplied = 0;
@@ -200,14 +220,16 @@ export function runCoordinator({
   const endpoint = transport.join(id, (from, message) => {
     // The transport vouches for who is on the connection; the message must agree.
     if (message.from !== from) return;
+    heardAt.set(from, clock.now());
     run(raft.receive(clock.now(), message));
   });
 
   const workerEndpoint = workers?.join(id, (worker, message) => {
     if (stopped) return;
     const now = clock.now();
-    if (raft.role !== "leader") {
-      if (message.type === "heartbeat") workerEndpoint!.send(worker, { type: "leader", leader: raft.leaderId });
+    if (raft.role !== "leader" || !inQuorum(now)) {
+      const leader = raft.role === "leader" ? null : raft.leaderId;
+      if (message.type === "heartbeat") workerEndpoint!.send(worker, { type: "leader", leader });
       return;
     }
     let actions: SchedulerAction[];
@@ -236,6 +258,7 @@ export function runCoordinator({
     id,
     status,
     scheduler,
+    membership,
     accept(command) {
       const accepted = raft.accept(command);
       if (accepted) run([]);
