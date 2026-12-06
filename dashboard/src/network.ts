@@ -1,6 +1,6 @@
 // The network view's model: where each node sits, and the message dots in
 // flight between them. Pure, so it is tested without a browser
-// (network.test.ts); NetworkCanvas in App.tsx draws it.
+// (network.test.ts); NetworkPanel.tsx draws it.
 import type { MessageEvent, MessageKind } from "../../src/chaos/message-feed.js";
 
 export interface Point {
@@ -21,6 +21,29 @@ export function layout(coordinators: readonly string[], workers: readonly string
   });
   workers.forEach((id, n) => places.set(id, { x: spread(workers.length, n), y: height - pad }));
   return places;
+}
+
+/** Each node's button over the canvas: at least 44px each way, covering what is drawn. */
+export const NODE_HIT = { coordinator: { width: 48, height: 48 }, worker: { width: 60, height: 44 } } as const;
+/** A node's menu stays this far from the canvas edge. */
+const MENU_MARGIN = 8;
+
+/**
+ * Where a node's menu sits, as CSS offsets in the canvas: beside a
+ * coordinator, on the side with more room, and above a worker, since workers
+ * sit along the bottom. Anchored by the edge nearest the node, so the menu
+ * needs no measuring.
+ */
+export function menuPlace(node: Point, kind: keyof typeof NODE_HIT, canvas: { width: number; height: number }): Record<string, number> {
+  const hit = NODE_HIT[kind];
+  const gap = hit.width / 2 + MENU_MARGIN;
+  if (kind === "coordinator") {
+    const top = Math.max(MENU_MARGIN, node.y - hit.height / 2);
+    return node.x <= canvas.width / 2 ? { left: node.x + gap, top } : { right: canvas.width - node.x + gap, top };
+  }
+  // Clear of the DOWN or LIAR pill drawn above a worker.
+  const bottom = canvas.height - node.y + hit.height / 2 + 2 * MENU_MARGIN;
+  return node.x <= canvas.width / 2 ? { left: Math.max(MENU_MARGIN, node.x - hit.width / 2), bottom } : { right: Math.max(MENU_MARGIN, canvas.width - node.x - hit.width / 2), bottom };
 }
 
 /** How long a dot takes from one node to the next at 1x. Slow motion stretches it: 4 s at 0.1x. */

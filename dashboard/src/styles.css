@@ -118,7 +118,8 @@ button:active:not(:disabled) { background: var(--muted); }
 button:disabled { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 
-.grid { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); aspect-ratio: 1; width: 100%; max-width: 512px; }
+/* No gaps: each tile draws its own grid lines (.edges), so a verified tile can fade its lines out. */
+.grid { display: grid; background: var(--bg); border: 1px solid var(--line); aspect-ratio: 1; width: 100%; max-width: 512px; }
 .grid.empty { display: grid; place-items: center; background: var(--bg); }
 .tile { position: relative; background: var(--bg); aspect-ratio: 1; overflow: hidden; display: grid; place-items: center; }
 .tile canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
@@ -127,7 +128,9 @@ button:disabled { color: var(--faint); border-color: var(--line); cursor: not-al
 .tile.open::before, .swatch.open::before { content: ""; width: 2px; height: 2px; background: var(--faint); }
 .swatch.open { display: grid; place-items: center; }
 .tile.leased { outline: 1px solid var(--tint, var(--line-strong)); outline-offset: -1px; background: color-mix(in srgb, var(--tint, var(--raised)) 32%, var(--bg)); }
-.tile.leased span { font-size: var(--text-xs); color: var(--ink); line-height: 1; }
+.tile.leased .who { font-size: var(--text-xs); color: var(--ink); line-height: 1; }
+.tile .edges { position: absolute; inset: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); pointer-events: none; transition: opacity calc(600ms / var(--speed)) var(--ease); }
+.tile.verified .edges { opacity: 0; }
 /* A tile verified while a liar's result was rejected flashes red once, then keeps its corner mark. */
 .tile.rejected.fills::before { content: ""; position: absolute; inset: 0; background: var(--fault); opacity: 0; animation: flash calc(1600ms / var(--speed)) var(--ease); pointer-events: none; z-index: 1; }
 @keyframes flash { 0%, 30% { opacity: 0.9; } 100% { opacity: 0; } }
@@ -154,7 +157,15 @@ button:disabled { color: var(--faint); border-color: var(--line); cursor: not-al
 button.primary { border-color: var(--live); color: var(--live); }
 button.primary:hover:not(:disabled) { background: var(--live); color: var(--bg); }
 button.primary:disabled { border-color: var(--line); color: var(--faint); }
+.network-stage { position: relative; }
 .network-canvas { display: block; width: 100%; height: 260px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+/* Each node is a button over the canvas; the canvas draws the node, the button takes clicks and focus. */
+.node-hit { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; }
+.node-hit:hover:not(:disabled), .node-hit:active:not(:disabled) { background: transparent; }
+.node-menu { position: absolute; z-index: 2; display: grid; gap: var(--s2); padding: var(--s3); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius); min-width: 200px; }
+.node-menu-head { display: flex; align-items: baseline; gap: var(--s3); }
+.node-menu-head .name { font-size: var(--text-md); }
+.node-menu .actions { flex-wrap: nowrap; }
 input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--ink); height: 44px; }
 output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
 
@@ -165,7 +176,10 @@ output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
 
 @media (min-width: 720px) {
   .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .network-canvas { height: 420px; }
 }
+.group { display: grid; gap: var(--s3); align-content: start; }
+.group > .row { min-height: 44px; }
 @media (min-width: 1100px) {
   .app { padding: var(--s6) var(--s8); gap: var(--s6); }
   .layout { grid-template-columns: minmax(0, 1fr) 448px; grid-template-areas: "network frame" "nodes controls" "nodes log"; grid-template-rows: auto auto 1fr; align-items: start; }
@@ -175,6 +189,17 @@ output { font-size: var(--text-sm); min-width: 48px; text-align: right; }
   .controls { grid-area: controls; }
   .log { grid-area: log; }
   .grid { max-width: none; }
+}
+/* A 1920x1080 recording: network, frame, controls and log across the top,
+   coordinators and workers side by side below, all on one screen. */
+@media (min-width: 1600px) {
+  .app { max-width: none; padding: var(--s4) var(--s8); gap: var(--s4); }
+  .bar { padding-bottom: var(--s2); }
+  .layout { grid-template-columns: minmax(0, 1fr) 400px 360px; grid-template-areas: "network frame controls" "network frame log" "nodes nodes nodes"; grid-template-rows: auto 1fr auto; }
+  .network { align-self: stretch; }
+  .log { align-self: stretch; }
+  .network-canvas { height: 440px; }
+  .nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s6); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

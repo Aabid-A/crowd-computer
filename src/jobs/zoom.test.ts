@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCommand } from "../protocol/parse.js";
 import { tileCount } from "./mandelbrot.js";
-import { unfinishedZoom, zoomSequence } from "./zoom.js";
+import { unfinishedZoom, zoomFrame, zoomSequence } from "./zoom.js";
 
 describe("zoom sequence", () => {
   it("makes several smooth frames of at least 512x512, each closer in, that parse as jobs", () => {
@@ -23,5 +23,12 @@ describe("zoom sequence", () => {
     expect(unfinishedZoom(jobs, () => 0)).toBe("zoom-x");
     expect(unfinishedZoom(jobs, (id) => (id === "zoom-x-4" ? total - 1 : total))).toBe("zoom-x");
     expect(unfinishedZoom(jobs, () => total)).toBeUndefined();
+  });
+
+  it("knows a zoom frame's place from its job id alone, so a zoom replayed from the log after a restart keeps its counter", () => {
+    const jobs = zoomSequence("zoom-mxbz84wr");
+    expect(jobs.map((job) => zoomFrame(job.id))).toEqual(jobs.map((_, n) => ({ name: "zoom-mxbz84wr", frame: n + 1, frames: jobs.length })));
+    expect(zoomFrame("mandelbrot-2")).toBeUndefined();
+    expect(zoomFrame("zoom-x")).toBeUndefined();
   });
 });

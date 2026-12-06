@@ -28,7 +28,7 @@ import type { ClusterStatus, CoordinatorReport, FrameState, NodeReport } from ".
 import { writePng } from "../src/coordinator/frame-image.js";
 import { startCoordinator, systemClock } from "../src/coordinator/node.js";
 import { assembleFrame, shade, tileCount } from "../src/jobs/mandelbrot.js";
-import { unfinishedZoom, zoomSequence } from "../src/jobs/zoom.js";
+import { unfinishedZoom, zoomFrame, zoomSequence } from "../src/jobs/zoom.js";
 import type { JobSpec } from "../src/protocol/messages.js";
 import { applySpeed, SPEED_VARIABLE, speedChange, startingSpeed, type SpeedChange } from "../src/chaos/speed.js";
 import { ScaledClock } from "../src/transport/clock.js";
@@ -170,9 +170,8 @@ function runCluster(): void {
   /** Each job's committed tiles, from the coordinators' commits, for the dashboard. */
   const frames = new Map<string, FrameState & { iterations: Map<number, string> }>();
   type TileReport = { job: string; tile: number; workers: string[]; rejected: string[]; iterations?: string };
-  /** Zoom jobs submitted from this run, sent to every coordinator, and which frame of which zoom each is. */
+  /** Zoom jobs submitted from this run, sent to every coordinator. */
   const zoomJobs: JobSpec[] = [];
-  const sequences = new Map<string, NonNullable<FrameState["sequence"]>>();
   const feed = new MessageFeed();
   let stopping = false;
   const watch = (name: string, child: ChildProcess) => {
@@ -274,11 +273,12 @@ function runCluster(): void {
       case "new-job": {
         const to = leader();
         if (!to) return { ok: false, error: "no leader to take the job; try again once one is elected" };
-        const busy = unfinishedZoom(zoomJobs, (job) => Object.keys(frames.get(job)?.tiles ?? {}).length);
+        // Zooms in the saved log count too, so one left from before a restart blocks the next.
+        const zooms = [...zoomJobs, ...[...frames.values()].map((frame) => frame.job).filter((job) => zoomFrame(job.id))];
+        const busy = unfinishedZoom(zooms, (job) => Object.keys(frames.get(job)?.tiles ?? {}).length);
         if (busy) return { ok: false, error: `${busy} is still rendering; one zoom at a time, so start the next once it finishes` };
         const name = `zoom-${Date.now().toString(36)}`;
         const zoom = zoomSequence(name);
-        zoom.forEach((job, n) => sequences.set(job.id, { name, frame: n + 1, frames: zoom.length }));
         zoomJobs.push(...zoom);
         // Every coordinator keeps the jobs, so whichever leads next submits any the log lacks.
         for (const [id, child] of running()) if (!isWorker(id)) child.send({ jobs: zoom });
@@ -338,7 +338,7 @@ function runCluster(): void {
     snapshot: () => ({
       status: clusterStatus(),
       frames: [...frames.values()].map(({ job, tiles }) => {
-        const sequence = sequences.get(job.id);
+        const sequence = zoomFrame(job.id);
         return { job, tiles, ...(sequence && { sequence }) };
       }),
     }),
