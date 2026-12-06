@@ -182,6 +182,9 @@ export interface FrameView {
   columns: number;
   tiles: TileView[];
   verified: number;
+  /** Which frame of a zoom this is, from 1, and of how many; 1 of 1 for a lone job. */
+  frame: number;
+  frames: number;
 }
 
 export interface Screen {
@@ -230,7 +233,7 @@ export function screen(state: LiveState): Screen {
       side: side(id),
     };
   });
-  const frame = frameView(state.frames[0], leases, (worker) => leader?.names.get(worker) ?? worker);
+  const frame = frameView(currentFrame(state.frames), leases, (worker) => leader?.names.get(worker) ?? worker);
   const banner: Banner = state.connection === "lost"
     ? { kind: "lost" }
     : status.partition
@@ -240,6 +243,20 @@ export function screen(state: LiveState): Screen {
         : { kind: "empty" };
   return { banner, leader: leader?.id, term: leader?.report.term, speed: status.speed, coordinators, workers, frame };
 }
+
+/**
+ * The frame to draw: of the newest zoom (or else the newest job), the first
+ * frame still rendering, or its last frame once all are done.
+ */
+export function currentFrame(frames: readonly FrameState[]): FrameState | undefined {
+  const newest = frames.at(-1);
+  if (!newest) return undefined;
+  const name = newest.sequence?.name;
+  const group = name === undefined ? [newest] : frames.filter((frame) => frame.sequence?.name === name);
+  return group.find((frame) => Object.keys(frame.tiles).length < tileTotal(frame.job)) ?? group.at(-1);
+}
+
+const tileTotal = (job: FrameState["job"]) => Math.ceil(job.width / job.tileSize) * Math.ceil(job.height / job.tileSize);
 
 function frameView(frame: FrameState | undefined, leases: CoordinatorReport["leases"], name: (worker: string) => string): FrameView | undefined {
   if (!frame) return undefined;
@@ -252,11 +269,17 @@ function frameView(frame: FrameState | undefined, leases: CoordinatorReport["lea
     const holders = leases.filter((lease) => lease.job === job.id && lease.tile === index).map((lease) => lease.worker);
     return { index, state: holders.length > 0 ? "leased" : "open", workers: holders, rejected: [] };
   });
-  return { job, columns, tiles, verified: tiles.filter((tile) => tile.state === "verified").length };
+  const { frame: number, frames } = frame.sequence ?? { frame: 1, frames: 1 };
+  return { job, columns, tiles, verified: tiles.filter((tile) => tile.state === "verified").length, frame: number, frames };
 }
 
 /** The partition that cuts `node` off from every other node. */
 export function isolate(status: ClusterStatus, node: string): string[][] {
   const others = [...status.coordinators, ...status.workers].filter((name) => name !== node && status.nodes[name]);
   return [[node], others];
+}
+
+/** A worker's tint slot, stable for the run: its place in the cluster's worker list. */
+export function workerSlot(workers: readonly string[], worker: string): number {
+  return Math.max(0, workers.indexOf(worker));
 }
