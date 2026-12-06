@@ -72,8 +72,8 @@ export interface DashboardOptions {
   everyMs: number;
   /** The cluster's state; the `status` and `frames` of a status message. */
   snapshot: () => Omit<Extract<DashboardMessage, { type: "status" }>, "type">;
-  /** A committed tile's iteration counts. */
-  iterations: (job: string, tile: number) => readonly number[] | undefined;
+  /** A committed tile's values text. */
+  iterations: (job: string, tile: number) => string | undefined;
   /** Runs a chaos command, as the control socket does. */
   handle: (command: ChaosCommand) => Promise<ReplyBody>;
 }
@@ -145,7 +145,7 @@ export async function serveDashboard(options: DashboardOptions): Promise<Dashboa
           const iterations = sent.has(key) ? undefined : options.iterations(frame.job.id, tile);
           if (!iterations) continue;
           sent.add(key);
-          put({ type: "tile", job: frame.job.id, tile, iterations: [...iterations] });
+          put({ type: "tile", job: frame.job.id, tile, iterations });
         }
       }
       put({ type: "status", status, frames });

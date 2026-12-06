@@ -260,16 +260,3 @@ export function isolate(status: ClusterStatus, node: string): string[][] {
   const others = [...status.coordinators, ...status.workers].filter((name) => name !== node && status.nodes[name]);
   return [[node], others];
 }
-
-/** Grey levels for a tile's iteration counts, as RGBA in the dashboard's ink. */
-export function tilePixels(iterations: readonly number[], maxIterations: number): Uint8ClampedArray {
-  const ink = [241, 239, 236];
-  const pixels = new Uint8ClampedArray(iterations.length * 4);
-  iterations.forEach((n, i) => {
-    // The set is a bright silhouette; points outside it are dim, brighter
-    // near its edge. Logarithmic, since most escape within a few iterations.
-    const level = n >= maxIterations ? 0.85 : 0.16 + 0.5 * (Math.log1p(n) / Math.log1p(maxIterations));
-    pixels.set([ink[0]! * level, ink[1]! * level, ink[2]! * level, 255], i * 4);
-  });
-  return pixels;
-}

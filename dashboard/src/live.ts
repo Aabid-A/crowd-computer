@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ChaosCommand } from "../../src/chaos/command.js";
 import type { DashboardMessage } from "../../src/chaos/dashboard-messages.js";
+import { decodeValues } from "../../src/protocol/values.js";
 import { initialState, reduce } from "./view.js";
 
 const RETRY_MS = 2000;
 
-/** Committed tiles' iteration counts, by "job/tile". Kept out of React state: they only feed canvases. */
-export type TileStore = Map<string, readonly number[]>;
+/** Committed tiles' values, by "job/tile". Kept out of React state: they only feed canvases. */
+export type TileStore = Map<string, Uint16Array>;
 
 export function useLive() {
   const [state, dispatch] = useReducer(reduce, initialState);
@@ -25,7 +26,7 @@ export function useLive() {
       ws.onopen = () => dispatch({ type: "open" });
       ws.onmessage = (event) => {
         const message = JSON.parse(String(event.data)) as DashboardMessage;
-        if (message.type === "tile") tiles.current.set(`${message.job}/${message.tile}`, message.iterations);
+        if (message.type === "tile") tiles.current.set(`${message.job}/${message.tile}`, decodeValues(message.iterations));
         else dispatch({ type: "message", message });
       };
       ws.onclose = () => {

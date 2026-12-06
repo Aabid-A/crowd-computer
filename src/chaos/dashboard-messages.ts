@@ -64,8 +64,8 @@ export type ReplyBody = { ok: true; did: string; status?: unknown } | { ok: fals
 /** From the bridge to the dashboard. */
 export type DashboardMessage =
   | { type: "status"; status: ClusterStatus; frames: FrameState[] }
-  /** A committed tile's iteration counts, sent once per connection. */
-  | { type: "tile"; job: string; tile: number; iterations: number[] }
+  /** A committed tile's values text (docs/PROTOCOL.md), sent once per connection. */
+  | { type: "tile"; job: string; tile: number; iterations: string }
   | { type: "reply"; id: number; reply: ReplyBody };
 
 /** From the dashboard to the bridge: a chaos command, as for the control socket. */

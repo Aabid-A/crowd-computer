@@ -15,7 +15,7 @@ import type { Random } from "../transport/random.js";
 import type { NodeId } from "../transport/transport.js";
 
 export type Verdict =
-  | { type: "verified"; iterations: number[]; workers: NodeId[]; rejected: NodeId[] }
+  | { type: "verified"; iterations: string; workers: NodeId[]; rejected: NodeId[] }
   | { type: "pending" };
 
 /** Results that must agree before a tile is verified. */
@@ -24,7 +24,7 @@ export const AGREEING_RESULTS = 2;
 export class Verifier {
   readonly #random: Random;
   /** Unverified results by tile key, then by worker. */
-  readonly #pending = new Map<string, Map<NodeId, number[]>>();
+  readonly #pending = new Map<string, Map<NodeId, string>>();
   readonly #caught = new Set<NodeId>();
 
   constructor({ random }: { random: Random }) {
@@ -32,15 +32,14 @@ export class Verifier {
   }
 
   /** Adds `worker`'s result for a tile. A caught worker's result is ignored. */
-  add(tile: string, worker: NodeId, iterations: number[]): Verdict {
+  add(tile: string, worker: NodeId, iterations: string): Verdict {
     if (this.#caught.has(worker)) return { type: "pending" };
-    const results = this.#pending.get(tile) ?? new Map<NodeId, number[]>();
+    const results = this.#pending.get(tile) ?? new Map<NodeId, string>();
     this.#pending.set(tile, results.set(worker, iterations));
     const groups = new Map<string, NodeId[]>();
-    for (const [from, counts] of results) {
-      const key = counts.join(",");
-      groups.set(key, [...(groups.get(key) ?? []), from]);
-    }
+    // Results are compared as text: equal values encode to equal text, and a
+    // worker sending odd padding bits only gets its own result rejected.
+    for (const [from, values] of results) groups.set(values, [...(groups.get(values) ?? []), from]);
     const agreed = [...groups.values()].find((workers) => workers.length >= AGREEING_RESULTS);
     if (!agreed) return { type: "pending" };
     const rejected = [...results.keys()].filter((from) => !agreed.includes(from));

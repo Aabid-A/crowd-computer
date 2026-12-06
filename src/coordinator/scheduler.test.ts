@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JobSpec } from "../protocol/messages.js";
 import { computeTile } from "../jobs/mandelbrot.js";
+import { encodeValues } from "../protocol/values.js";
 import { lyingCompute } from "../chaos/lie.js";
 import { seededRandom } from "../transport/random.js";
 import { Scheduler, type SchedulerAction } from "./scheduler.js";
@@ -102,10 +103,10 @@ describe("scheduler", () => {
 
   it("ignores results that do not fit the tile or name an unknown job", () => {
     const s = scheduler();
-    expect(s.result(0, "w1", "j", 0, [1, 2, 3])).toEqual([]);
-    expect(s.result(0, "w1", "j", 99, [])).toEqual([]);
+    expect(s.result(0, "w1", "j", 0, encodeValues([1, 2, 3]))).toEqual([]);
+    expect(s.result(0, "w1", "j", 99, "")).toEqual([]);
     expect(s.result(0, "w1", "nope", 0, computeTile(JOB, 0))).toEqual([]);
-    expect(s.commit({ ...result(0), iterations: [1] })).toEqual([]);
+    expect(s.commit({ ...result(0), iterations: encodeValues([1]) })).toEqual([]);
   });
 
   it("applies each committed tile once and reports the finished frame", () => {

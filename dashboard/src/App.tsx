@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ChaosCommand } from "../../src/chaos/command.js";
 import { SPEED } from "../../src/chaos/command.js";
+import { colourValues } from "../../src/jobs/mandelbrot.js";
 import { useLive, type TileStore } from "./live.js";
-import { isolate, screen, type Connection, tilePixels, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
+import { isolate, screen, type Connection, type Banner, type CoordinatorView, type FrameView, type LogLine, type TileView, type WorkerView } from "./view.js";
 
 /** What Slow sets a worker to, against the cluster's normal 300 ms per tile. */
 const SLOW_MS = 3000;
@@ -207,7 +208,7 @@ function FramePanel({ frame, tiles, waiting }: { frame: FrameView | undefined; t
   );
 }
 
-function Tile({ tile, frame, iterations }: { tile: TileView; frame: FrameView; iterations: readonly number[] | undefined }) {
+function Tile({ tile, frame, iterations }: { tile: TileView; frame: FrameView; iterations: Uint16Array | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // Only tiles verified while the page is open fill in; the rest arrive still.
   const verifiedAtLoad = useRef(tile.state === "verified");
@@ -215,8 +216,8 @@ function Tile({ tile, frame, iterations }: { tile: TileView; frame: FrameView; i
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
     if (!context || !iterations || iterations.length !== size * size) return;
-    context.putImageData(new ImageData(tilePixels(iterations, frame.job.maxIterations) as Uint8ClampedArray<ArrayBuffer>, size, size), 0, 0);
-  }, [iterations, size, frame.job.maxIterations]);
+    context.putImageData(new ImageData(colourValues(frame.job, iterations) as Uint8ClampedArray<ArrayBuffer>, size, size), 0, 0);
+  }, [iterations, size, frame.job]);
   const who = tile.workers.join(", ");
   const label = `Tile ${tile.index}: ${tile.state}${who ? ` by ${who}` : ""}${tile.rejected.length ? `, rejected ${tile.rejected.join(", ")}` : ""}`;
   return (

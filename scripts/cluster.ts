@@ -139,8 +139,8 @@ function runCluster(): void {
   /** How fast the cluster runs, sent again to a restarted coordinator. */
   let speed: Extract<ChaosCommand, { type: "speed" }> = { type: "speed", scale: 1 };
   /** Each job's committed tiles, from the coordinators' commits, for the dashboard. */
-  const frames = new Map<string, FrameState & { iterations: Map<number, readonly number[]> }>();
-  type TileReport = { job: string; tile: number; workers: string[]; rejected: string[]; iterations?: number[] };
+  const frames = new Map<string, FrameState & { iterations: Map<number, string> }>();
+  type TileReport = { job: string; tile: number; workers: string[]; rejected: string[]; iterations?: string };
   let stopping = false;
   const watch = (name: string, child: ChildProcess) => {
     children.set(name, child);

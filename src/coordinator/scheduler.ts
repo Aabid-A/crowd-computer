@@ -106,7 +106,7 @@ export class Scheduler {
    * is proposed for the log, with the agreeing and the rejected workers. The
    * worker may take another tile.
    */
-  result(now: number, worker: NodeId, job: string, tile: number, iterations: number[]): SchedulerAction[] {
+  result(now: number, worker: NodeId, job: string, tile: number, iterations: string): SchedulerAction[] {
     this.expire(now);
     const state = this.#jobs.get(job);
     if (!state || state.results.has(tile) || !fitsTile(state.spec, tile, iterations)) return [];

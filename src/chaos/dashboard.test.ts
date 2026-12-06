@@ -52,7 +52,7 @@ describe("dashboard bridge", () => {
         status: { partition: null, speed: 1, coordinators: ["a"], workers: [], down: [], nodes: {} },
         frames: [{ job: { id: "j", width: 2, height: 1, tileSize: 1, centerX: 0, centerY: 0, pixelSize: 1, maxIterations: 9 }, tiles: { 0: { workers: ["w1", "w2"], rejected: [] } } }],
       }),
-      iterations: (job, tile) => (job === "j" && tile === 0 ? [3] : undefined),
+      iterations: (job, tile) => (job === "j" && tile === 0 ? "AwA=" : undefined),
       handle: async (command) => {
         handled.push(command);
         return { ok: true, did: command.type };
@@ -108,7 +108,7 @@ describe("dashboard bridge", () => {
 
     expect(messages.slice(0, 2).map((m) => m.type)).toEqual(["tile", "status"]);
     // Each tile's pixels go to a connection once.
-    expect(messages.filter((m) => m.type === "tile")).toEqual([{ type: "tile", job: "j", tile: 0, iterations: [3] }]);
+    expect(messages.filter((m) => m.type === "tile")).toEqual([{ type: "tile", job: "j", tile: 0, iterations: "AwA=" }]);
     expect(handled).toEqual([{ type: "speed", scale: 0.5 }]);
     const reply = (id: number) => messages.find((m) => m.type === "reply" && m.id === id);
     expect(reply(1)).toEqual({ type: "reply", id: 1, reply: { ok: true, did: "speed" } });

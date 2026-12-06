@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClusterStatus, CoordinatorReport, DashboardMessage, FrameState, WorkerReport } from "../../src/chaos/dashboard-messages.js";
-import { initialState, isolate, reduce, screen, tilePixels, type LiveState } from "./view.js";
+import { initialState, isolate, reduce, screen, type LiveState } from "./view.js";
 
 const coordinator = (role: CoordinatorReport["role"], term: number, extra: Partial<CoordinatorReport> = {}): CoordinatorReport => ({
   kind: "coordinator", pid: 1, role, term, leaderId: null, commitIndex: 3, heartbeats: {}, leases: [], liars: [], jobs: {}, workerPorts: {}, ...extra,
@@ -95,10 +95,5 @@ describe("dashboard view", () => {
     expect(screen(state).speed).toBe(0.25);
     state = reduce(state, message({ type: "reply", id: 1, reply: { ok: false, error: "no such node" } }));
     expect(state.events.map((e) => e.text)).toEqual(["Refused: no such node", "w2 caught as a liar"]);
-  });
-
-  it("shades tile pixels: the set bright, escaped points dim", () => {
-    expect([...tilePixels([9, 0], 9)]).toEqual([205, 203, 201, 255, 39, 38, 38, 255]);
-    expect([...tilePixels([3], 15)]).toEqual([99, 98, 97, 255]);
   });
 });
