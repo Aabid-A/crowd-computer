@@ -175,14 +175,17 @@ function readMessage(value: unknown): Message {
       return { type: fields["type"], ...envelope, lastLogIndex, lastLogTerm };
     }
     case "vote-reply":
-    case "pre-vote-reply":
       expectFields(fields, ["voteGranted"]);
-      return {
-        type: fields["type"],
-        // A pre-vote reply carries the replier's own term, which can still be 0.
-        ...readEnvelope(fields, fields["type"] === "pre-vote-reply" ? 0 : 1),
-        voteGranted: readBoolean(fields, "voteGranted"),
-      };
+      return { type: "vote-reply", ...readEnvelope(fields), voteGranted: readBoolean(fields, "voteGranted") };
+    case "pre-vote-reply": {
+      expectFields(fields, ["proposedTerm", "voteGranted"]);
+      // The replier's own term, which can still be 0.
+      const envelope = readEnvelope(fields, 0);
+      const proposedTerm = readInteger(fields, "proposedTerm", 1);
+      const voteGranted = readBoolean(fields, "voteGranted");
+      if (voteGranted && proposedTerm <= envelope.term) throw new Malformed("proposedTerm must be above term in a granted pre-vote");
+      return { type: "pre-vote-reply", ...envelope, proposedTerm, voteGranted };
+    }
     case "append-entries-request": {
       expectFields(fields, ["prevLogIndex", "prevLogTerm", "entries", "leaderCommit"]);
       const envelope = readEnvelope(fields);

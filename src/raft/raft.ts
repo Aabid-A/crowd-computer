@@ -218,6 +218,8 @@ export class Raft {
   #startPreVote(now: number): Outbound[] {
     this.#role = "follower";
     this.#leaderId = null;
+    // `#heardFromLeader` stays: this coordinator has not heard from a leader
+    // for a whole election timeout, so it already lets others' pre-votes through.
     this.#preVotes = new Set([this.id]);
     this.#deadline = this.#electionDeadline(now);
     if (this.#preVotes.size >= this.#quorum) return this.#standForElection(now);
@@ -238,13 +240,20 @@ export class Raft {
     const leaderInTouch =
       this.#role === "leader" || now - this.#heardFromLeader < this.#timing.electionTimeoutMs.min;
     const voteGranted = request.term > this.#currentTerm && !leaderInTouch && this.#isUpToDate(request);
-    const reply: PreVoteReply = { type: "pre-vote-reply", term: this.#currentTerm, from: this.id, voteGranted };
+    const reply: PreVoteReply = {
+      type: "pre-vote-reply",
+      term: this.#currentTerm,
+      from: this.id,
+      proposedTerm: request.term,
+      voteGranted,
+    };
     return { to: request.from, message: reply };
   }
 
   #countPreVote(now: number, reply: PreVoteReply): Outbound[] {
-    // A reply from a higher term has already ended the pre-vote by stepping down.
-    if (!this.#preVotes || !reply.voteGranted) return [];
+    // A reply from a higher term has already ended the pre-vote by stepping
+    // down. A grant for another proposed term answers an earlier pre-vote.
+    if (!this.#preVotes || !reply.voteGranted || reply.proposedTerm !== this.#currentTerm + 1) return [];
     this.#preVotes.add(reply.from);
     return this.#preVotes.size >= this.#quorum ? this.#standForElection(now) : [];
   }

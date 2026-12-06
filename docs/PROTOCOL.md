@@ -67,18 +67,23 @@ Granting changes neither the receiver's term nor its vote, and resets no timer.
 
 | Field | Value |
 |---|---|
+| `proposedTerm` | the `term` of the `pre-vote-request` this answers, 1 or more. Above `term` when `voteGranted` is true |
 | `voteGranted` | boolean |
 
 `term` is the replier's own term, which may be 0 here: a coordinator that has
 never seen a term can still answer. A reply with a term above the requester's
 makes the requester step down to that term, as with any message. The
-requester counts a granted pre-vote only while its pre-vote is open: from the
+requester counts a granted pre-vote only while its pre-vote is open (from the
 election timeout that started it until it stands for election, hears from a
-leader, or moves to another term. A reply that arrives after that is ignored.
-Two pre-votes by one coordinator in the same term cannot be told apart, so a
-late grant from the earlier one counts towards the later one. At worst that
-starts an election one timeout after a quorum last allowed it; the election
-itself still needs real votes.
+leader, or moves to another term) and only if `proposedTerm` is the term that
+pre-vote asks about, its own term plus one. So a late grant from a pre-vote
+for an earlier term is ignored. A grant from a replier whose own term is behind
+still counts.
+
+Two pre-votes by one coordinator in the same term ask about the same term, so
+a grant that arrives a whole election timeout late still counts towards the
+later one. At worst that starts an election one timeout after a quorum last
+allowed it; the election itself still needs real votes.
 
 ### `append-entries-request`
 

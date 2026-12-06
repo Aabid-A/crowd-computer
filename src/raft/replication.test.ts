@@ -139,7 +139,7 @@ describe("Raft log replication messages", () => {
   /** Stands for election at the deadline, with the pre-vote and then the vote of "c". */
   const electA = (node: Raft) => {
     node.tick(node.deadline);
-    node.receive(0, { type: "pre-vote-reply", term: node.currentTerm, from: "c", voteGranted: true });
+    node.receive(0, { type: "pre-vote-reply", term: node.currentTerm, from: "c", proposedTerm: node.currentTerm + 1, voteGranted: true });
     node.receive(0, { type: "vote-reply", term: node.currentTerm, from: "c", voteGranted: true });
     expect(node.role).toBe("leader");
   };

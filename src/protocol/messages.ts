@@ -32,6 +32,8 @@ export interface PreVoteRequest extends Envelope {
 /** `term` is the replier's own term, 0 if it has never seen one. */
 export interface PreVoteReply extends Envelope {
   type: "pre-vote-reply";
+  /** The term of the pre-vote request this answers. */
+  proposedTerm: number;
   voteGranted: boolean;
 }
 

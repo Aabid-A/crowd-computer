@@ -20,7 +20,7 @@ const voteReply = {
 
 const preVoteRequest = { ...voteRequest, type: "pre-vote-request" } satisfies Message;
 
-const preVoteReply = { ...voteReply, type: "pre-vote-reply" } satisfies Message;
+const preVoteReply = { ...voteReply, type: "pre-vote-reply", proposedTerm: 4 } satisfies Message;
 
 const appendRequest = {
   type: "append-entries-request",
@@ -132,6 +132,9 @@ describe("pre-vote-reply", () => {
   it("accepts a granted or refused pre-vote, from term 0 up", () => {
     accepts(preVoteReply);
     accepts({ ...preVoteReply, voteGranted: false, term: 0 });
+    accepts({ ...preVoteReply, voteGranted: false, term: 9 });
+    rejects({ ...preVoteReply, proposedTerm: 0 }, "proposedTerm must be an integer of at least 1");
+    rejects({ ...preVoteReply, proposedTerm: 3 }, "proposedTerm must be above term in a granted pre-vote");
     rejects({ ...preVoteReply, voteGranted: 1 }, "voteGranted must be a boolean");
   });
 });
