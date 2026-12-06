@@ -12,6 +12,8 @@ export type ChaosCommand =
   | { type: "partition"; groups: string[][] }
   /** Ends any partition. */
   | { type: "heal" }
+  /** Runs every node's clock at `scale` times real time, from 0.1 (slow motion) to 1. */
+  | { type: "speed"; scale: number }
   /** Asks for the cluster's state; changes nothing. */
   | { type: "status" };
 
@@ -23,8 +25,12 @@ export const USAGE = [
   "lie <worker> [on|off]",
   "partition <group>|<group>...   e.g. a|b,c,worker-1",
   "heal",
+  "speed <0.1 to 1>   e.g. speed 0.25 for slow motion",
   "status",
 ].join("\n");
+
+/** The slowest and fastest speeds a cluster runs at. */
+export const SPEED = { min: 0.1, max: 1 };
 
 const NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -58,6 +64,11 @@ export function parseChaosArgs(args: readonly string[]): Parsed<ChaosCommand> {
       }
       return { ok: true, value: { type: "partition", groups } };
     }
+    case "speed": {
+      const scale = Number(rest[0]);
+      if (rest.length !== 1 || !(scale >= SPEED.min && scale <= SPEED.max)) return fail(`usage: speed <${SPEED.min} to ${SPEED.max}>`);
+      return { ok: true, value: { type: "speed", scale } };
+    }
     case "heal":
     case "status":
       return rest.length === 0 ? { ok: true, value: { type: verb } } : fail(`usage: ${verb}`);
@@ -70,7 +81,7 @@ export function parseChaosArgs(args: readonly string[]): Parsed<ChaosCommand> {
 export function parseChaosCommand(value: unknown): Parsed<ChaosCommand> {
   if (typeof value !== "object" || value === null) return { ok: false, error: "a command must be an object" };
   const command = value as Record<string, unknown>;
-  const { node, worker, ms, on } = command;
+  const { node, worker, ms, on, scale } = command;
   const words = (): string[] | undefined => {
     switch (command["type"]) {
       case "kill":
@@ -79,6 +90,8 @@ export function parseChaosCommand(value: unknown): Parsed<ChaosCommand> {
         return typeof worker === "string" && typeof ms === "number" ? ["slow", worker, String(ms)] : undefined;
       case "lie":
         return typeof worker === "string" && typeof on === "boolean" ? ["lie", worker, on ? "on" : "off"] : undefined;
+      case "speed":
+        return typeof scale === "number" ? ["speed", String(scale)] : undefined;
       case "partition": {
         const groups = command["groups"];
         if (!Array.isArray(groups) || !groups.every((group) => Array.isArray(group) && group.every((name) => typeof name === "string" && NAME.test(name)))) return undefined;

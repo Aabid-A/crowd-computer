@@ -6,3 +6,5 @@ export const WORKER_ADDRESSES = { a: "ws://127.0.0.1:4201", b: "ws://127.0.0.1:4
 export const CONTROL_SOCKET = new URL("../.data/control.sock", import.meta.url).pathname;
 /** How often each node started by scripts/cluster.ts reports its state, for `chaos status`. */
 export const STATUS_EVERY_MS = 500;
+/** Where scripts/cluster.ts serves the dashboard, on 127.0.0.1 only; see src/chaos/dashboard.ts. */
+export const DASHBOARD_PORT = 4300;
