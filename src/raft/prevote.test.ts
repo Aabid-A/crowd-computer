@@ -76,6 +76,7 @@ describe("Raft pre-vote messages", () => {
     type: "pre-vote-request",
     term: 1,
     from: "c",
+    round: 1,
     lastLogIndex: 0,
     lastLogTerm: 0,
     ...fields,
@@ -96,7 +97,7 @@ describe("Raft pre-vote messages", () => {
 
     const out = node.tick(node.deadline);
 
-    const request = { type: "pre-vote-request", term: 1, from: "a", lastLogIndex: 0, lastLogTerm: 0 };
+    const request = { type: "pre-vote-request", term: 1, from: "a", round: 1, lastLogIndex: 0, lastLogTerm: 0 };
     expect(out).toEqual([{ to: "b", message: request }, { to: "c", message: request }]);
     expect([node.currentTerm, node.votedFor, node.role, store.saves]).toEqual([0, null, "follower", 0]);
   });
@@ -105,9 +106,9 @@ describe("Raft pre-vote messages", () => {
     const node = raft();
     node.tick(node.deadline);
 
-    expect(node.receive(0, { type: "pre-vote-reply", term: 0, from: "b", proposedTerm: 1, voteGranted: false })).toEqual([]);
+    expect(node.receive(0, { type: "pre-vote-reply", term: 0, from: "b", proposedTerm: 1, round: 1, voteGranted: false })).toEqual([]);
     expect(node.currentTerm).toBe(0);
-    const out = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, voteGranted: true });
+    const out = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, round: 1, voteGranted: true });
 
     expect([node.currentTerm, node.role, node.votedFor]).toEqual([1, "candidate", "a"]);
     expect(out.map(({ message }) => message.type)).toEqual(["vote-request", "vote-request"]);
@@ -119,7 +120,7 @@ describe("Raft pre-vote messages", () => {
     const node = raft(store);
     node.tick(node.deadline);
 
-    node.receive(0, { type: "pre-vote-reply", term: 1, from: "c", proposedTerm: 4, voteGranted: true });
+    node.receive(0, { type: "pre-vote-reply", term: 1, from: "c", proposedTerm: 4, round: 1, voteGranted: true });
 
     expect([node.currentTerm, node.role]).toEqual([4, "candidate"]);
   });
@@ -129,7 +130,7 @@ describe("Raft pre-vote messages", () => {
     node.tick(node.deadline);
     node.receive(0, heartbeat(1));
 
-    const out = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, voteGranted: true });
+    const out = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, round: 1, voteGranted: true });
 
     expect(out).toEqual([]);
     expect([node.currentTerm, node.role, node.leaderId]).toEqual([1, "follower", "b"]);
@@ -157,12 +158,52 @@ describe("Raft pre-vote messages", () => {
     expect([c.currentTerm, c.leaderId]).toEqual([1, "b"]);
   });
 
+  it("ignores a late grant from an earlier pre-vote in the same term, so a live leader keeps leading", () => {
+    const a = raft();
+    const c = new Raft({ id: "c", coordinators: COORDINATORS, random: seededRandom(2), store: new MemoryStore(), now: 0 });
+    const voteRequest = { type: "vote-request", term: 1, from: "b", lastLogIndex: 0, lastLogTerm: 0 } as const;
+    // b stands in term 1; a and c see its vote request but no leader yet.
+    a.receive(10, voteRequest);
+    c.receive(10, voteRequest);
+    // a times out before b's first heartbeat and asks for a pre-vote for term 2;
+    // c, which has heard from no leader, grants it, but the reply is held back.
+    const first = a.deadline;
+    const [request] = a.tick(first);
+    const [lateGrant] = c.receive(first, request!.message);
+    expect(lateGrant!.message).toMatchObject({ type: "pre-vote-reply", proposedTerm: 2, voteGranted: true });
+    // b leads term 1, and a and c hear it.
+    a.receive(first + 1, heartbeat(1));
+    c.receive(first + 1, heartbeat(1));
+    // a loses b (c still hears it), times out and asks again for term 2, still in term 1.
+    const second = a.deadline;
+    a.tick(second);
+    c.receive(second, heartbeat(1));
+
+    const out = a.receive(second + 1, lateGrant!.message);
+
+    expect(out).toEqual([]);
+    expect([a.currentTerm, a.role]).toEqual([1, "follower"]);
+  });
+
+  it("after a restart, ignores a grant for a pre-vote of the process before", () => {
+    const store = new CountingStore();
+    const before = raft(store);
+    const oldRequest = before.tick(before.deadline)[0]!.message;
+    const oldGrant = { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, round: (oldRequest as PreVoteRequest).round, voteGranted: true } as const;
+    const after = new Raft({ id: "a", coordinators: COORDINATORS, random: seededRandom(3), store, now: 1000 });
+    const newRequest = after.tick(after.deadline)[0]!.message;
+
+    expect((newRequest as PreVoteRequest).round).toBeGreaterThan(oldGrant.round);
+    expect(after.receive(after.deadline, oldGrant)).toEqual([]);
+    expect([after.currentTerm, after.role]).toEqual([0, "follower"]);
+  });
+
   it("steps down to a higher term in a pre-vote reply and ends its pre-vote", () => {
     const node = raft();
     node.tick(node.deadline);
 
-    node.receive(0, { type: "pre-vote-reply", term: 4, from: "b", proposedTerm: 1, voteGranted: false });
-    const late = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, voteGranted: true });
+    node.receive(0, { type: "pre-vote-reply", term: 4, from: "b", proposedTerm: 1, round: 1, voteGranted: false });
+    const late = node.receive(0, { type: "pre-vote-reply", term: 0, from: "c", proposedTerm: 1, round: 1, voteGranted: true });
 
     expect(late).toEqual([]);
     expect([node.currentTerm, node.role]).toEqual([4, "follower"]);
@@ -175,7 +216,7 @@ describe("Raft pre-vote messages", () => {
 
     const out = node.receive(0, preVoteRequest({ term: 5 }));
 
-    expect(out).toEqual([{ to: "c", message: { type: "pre-vote-reply", term: 0, from: "a", proposedTerm: 5, voteGranted: true } }]);
+    expect(out).toEqual([{ to: "c", message: { type: "pre-vote-reply", term: 0, from: "a", proposedTerm: 5, round: 1, voteGranted: true } }]);
     expect([node.currentTerm, node.votedFor, node.deadline, store.saves]).toEqual([0, null, deadline, 0]);
   });
 
@@ -230,7 +271,7 @@ describe("Raft pre-vote messages", () => {
 
     const out = node.tick(node.deadline);
 
-    expect(out[0]!.message).toEqual({ type: "pre-vote-request", term: 7, from: "a", lastLogIndex: 1, lastLogTerm: 6 });
+    expect(out[0]!.message).toEqual({ type: "pre-vote-request", term: 7, from: "a", round: 1, lastLogIndex: 1, lastLogTerm: 6 });
     expect([node.currentTerm, node.votedFor]).toEqual([6, "b"]);
   });
 });

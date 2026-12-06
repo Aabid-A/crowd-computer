@@ -50,8 +50,18 @@ receiver does not take it as the sender's term, so it never steps down for it.
 
 | Field | Value |
 |---|---|
+| `round` | which of the sender's pre-votes this is, an integer of 0 or more. The sender never reuses one |
 | `lastLogIndex` | as in `vote-request` |
 | `lastLogTerm` | as in `vote-request`. Lower than `term` |
+
+Each coordinator counts its pre-votes in `round`. The count is not saved: it
+starts at the coordinator's start time in milliseconds and adds 1 for each
+pre-vote. Pre-votes are at least one election timeout apart, so a round never
+passes the time it was sent, and a restarted coordinator starts above every
+round it used before. A reply sent to a crashed process also goes nowhere in
+the real cluster, since its connection is closed; in the simulation, where the
+same id keeps receiving across a restart, the higher start is what keeps an old
+reply from matching.
 
 The receiver grants the pre-vote only if all of these hold:
 
@@ -68,6 +78,7 @@ Granting changes neither the receiver's term nor its vote, and resets no timer.
 | Field | Value |
 |---|---|
 | `proposedTerm` | the `term` of the `pre-vote-request` this answers, 1 or more. Above `term` when `voteGranted` is true |
+| `round` | the `round` of the `pre-vote-request` this answers |
 | `voteGranted` | boolean |
 
 `term` is the replier's own term, which may be 0 here: a coordinator that has
@@ -75,15 +86,10 @@ never seen a term can still answer. A reply with a term above the requester's
 makes the requester step down to that term, as with any message. The
 requester counts a granted pre-vote only while its pre-vote is open (from the
 election timeout that started it until it stands for election, hears from a
-leader, or moves to another term) and only if `proposedTerm` is the term that
-pre-vote asks about, its own term plus one. So a late grant from a pre-vote
-for an earlier term is ignored. A grant from a replier whose own term is behind
-still counts.
-
-Two pre-votes by one coordinator in the same term ask about the same term, so
-a grant that arrives a whole election timeout late still counts towards the
-later one. At worst that starts an election one timeout after a quorum last
-allowed it; the election itself still needs real votes.
+leader, or moves to another term) and only if `proposedTerm` and `round` are
+those of that pre-vote. So a grant counts only towards the pre-vote it
+answers: a late grant from any earlier pre-vote, in this term or an earlier
+one, is ignored. A grant from a replier whose own term is behind still counts.
 
 ### `append-entries-request`
 

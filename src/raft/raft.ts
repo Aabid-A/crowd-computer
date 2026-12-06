@@ -79,6 +79,12 @@ export class Raft {
   #votes = new Set<NodeId>();
   /** Pre-votes granted in the open pre-vote, this coordinator's own included; null when none is open. */
   #preVotes: Set<NodeId> | null = null;
+  /**
+   * The round of the latest pre-vote. Not saved: it starts at the start time,
+   * and pre-votes are an election timeout apart, so a restarted coordinator
+   * never reuses a round (docs/PROTOCOL.md).
+   */
+  #round: number;
   /** When this coordinator last heard from a leader of its current term. */
   #heardFromLeader = -Infinity;
 
@@ -109,6 +115,7 @@ export class Raft {
       this.#votedFor = saved.votedFor;
       this.#log.push(...saved.log);
     }
+    this.#round = Math.floor(now);
     this.#deadline = this.#electionDeadline(now);
   }
 
@@ -221,12 +228,14 @@ export class Raft {
     // `#heardFromLeader` stays: this coordinator has not heard from a leader
     // for a whole election timeout, so it already lets others' pre-votes through.
     this.#preVotes = new Set([this.id]);
+    this.#round += 1;
     this.#deadline = this.#electionDeadline(now);
     if (this.#preVotes.size >= this.#quorum) return this.#standForElection(now);
     return this.#broadcast({
       type: "pre-vote-request",
       term: this.#currentTerm + 1,
       from: this.id,
+      round: this.#round,
       lastLogIndex: this.lastLogIndex,
       lastLogTerm: this.lastLogTerm,
     });
@@ -245,6 +254,7 @@ export class Raft {
       term: this.#currentTerm,
       from: this.id,
       proposedTerm: request.term,
+      round: request.round,
       voteGranted,
     };
     return { to: request.from, message: reply };
@@ -252,8 +262,9 @@ export class Raft {
 
   #countPreVote(now: number, reply: PreVoteReply): Outbound[] {
     // A reply from a higher term has already ended the pre-vote by stepping
-    // down. A grant for another proposed term answers an earlier pre-vote.
-    if (!this.#preVotes || !reply.voteGranted || reply.proposedTerm !== this.#currentTerm + 1) return [];
+    // down. A grant for another term or round answers an earlier pre-vote.
+    const answersThis = reply.proposedTerm === this.#currentTerm + 1 && reply.round === this.#round;
+    if (!this.#preVotes || !reply.voteGranted || !answersThis) return [];
     this.#preVotes.add(reply.from);
     return this.#preVotes.size >= this.#quorum ? this.#standForElection(now) : [];
   }

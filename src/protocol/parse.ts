@@ -168,23 +168,27 @@ function readMessage(value: unknown): Message {
   switch (fields["type"]) {
     case "vote-request":
     case "pre-vote-request": {
-      expectFields(fields, ["lastLogIndex", "lastLogTerm"]);
+      const preVote = fields["type"] === "pre-vote-request";
+      expectFields(fields, preVote ? ["round", "lastLogIndex", "lastLogTerm"] : ["lastLogIndex", "lastLogTerm"]);
       const envelope = readEnvelope(fields);
       const [lastLogIndex, lastLogTerm] = readPosition(fields, "lastLogIndex", "lastLogTerm");
       if (lastLogTerm >= envelope.term) throw new Malformed("lastLogTerm must be lower than term");
-      return { type: fields["type"], ...envelope, lastLogIndex, lastLogTerm };
+      const position = { ...envelope, lastLogIndex, lastLogTerm };
+      return preVote
+        ? { type: "pre-vote-request", ...position, round: readInteger(fields, "round", 0) }
+        : { type: "vote-request", ...position };
     }
     case "vote-reply":
       expectFields(fields, ["voteGranted"]);
       return { type: "vote-reply", ...readEnvelope(fields), voteGranted: readBoolean(fields, "voteGranted") };
     case "pre-vote-reply": {
-      expectFields(fields, ["proposedTerm", "voteGranted"]);
+      expectFields(fields, ["proposedTerm", "round", "voteGranted"]);
       // The replier's own term, which can still be 0.
       const envelope = readEnvelope(fields, 0);
       const proposedTerm = readInteger(fields, "proposedTerm", 1);
       const voteGranted = readBoolean(fields, "voteGranted");
       if (voteGranted && proposedTerm <= envelope.term) throw new Malformed("proposedTerm must be above term in a granted pre-vote");
-      return { type: "pre-vote-reply", ...envelope, proposedTerm, voteGranted };
+      return { type: "pre-vote-reply", ...envelope, proposedTerm, round: readInteger(fields, "round", 0), voteGranted };
     }
     case "append-entries-request": {
       expectFields(fields, ["prevLogIndex", "prevLogTerm", "entries", "leaderCommit"]);

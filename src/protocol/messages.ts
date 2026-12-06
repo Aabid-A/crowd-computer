@@ -25,6 +25,8 @@ export interface VoteReply extends Envelope {
 /** `term` is the term the sender would stand in: its own term plus one. */
 export interface PreVoteRequest extends Envelope {
   type: "pre-vote-request";
+  /** Which of the sender's pre-votes this is; never reused. */
+  round: number;
   lastLogIndex: number;
   lastLogTerm: number;
 }
@@ -34,6 +36,8 @@ export interface PreVoteReply extends Envelope {
   type: "pre-vote-reply";
   /** The term of the pre-vote request this answers. */
   proposedTerm: number;
+  /** The round of the pre-vote request this answers. */
+  round: number;
   voteGranted: boolean;
 }
 

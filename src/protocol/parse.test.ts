@@ -18,9 +18,9 @@ const voteReply = {
   voteGranted: true,
 } satisfies Message;
 
-const preVoteRequest = { ...voteRequest, type: "pre-vote-request" } satisfies Message;
+const preVoteRequest = { ...voteRequest, type: "pre-vote-request", round: 7 } satisfies Message;
 
-const preVoteReply = { ...voteReply, type: "pre-vote-reply", proposedTerm: 4 } satisfies Message;
+const preVoteReply = { ...voteReply, type: "pre-vote-reply", proposedTerm: 4, round: 7 } satisfies Message;
 
 const appendRequest = {
   type: "append-entries-request",
@@ -126,6 +126,12 @@ describe("pre-vote-request", () => {
     rejects({ ...preVoteRequest, lastLogTerm: 3 }, "lastLogTerm must be lower than term");
     rejects({ ...preVoteRequest, lastLogIndex: 0 }, "lastLogIndex and lastLogTerm must be both 0 or both above 0");
   });
+
+  it("takes a round of 0 or more, and a vote request takes none", () => {
+    accepts({ ...preVoteRequest, round: 0 });
+    for (const round of [-1, 1.5, "7", 2 ** 53]) rejects({ ...preVoteRequest, round }, "round must be an integer of at least 0");
+    rejects({ ...voteRequest, round: 7 }, "unknown field: round");
+  });
 });
 
 describe("pre-vote-reply", () => {
@@ -136,6 +142,7 @@ describe("pre-vote-reply", () => {
     rejects({ ...preVoteReply, proposedTerm: 0 }, "proposedTerm must be an integer of at least 1");
     rejects({ ...preVoteReply, proposedTerm: 3 }, "proposedTerm must be above term in a granted pre-vote");
     rejects({ ...preVoteReply, voteGranted: 1 }, "voteGranted must be a boolean");
+    rejects({ ...preVoteReply, round: -1 }, "round must be an integer of at least 0");
   });
 });
 
