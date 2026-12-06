@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCommand } from "../protocol/parse.js";
-import { zoomSequence } from "./zoom.js";
+import { tileCount } from "./mandelbrot.js";
+import { unfinishedZoom, zoomSequence } from "./zoom.js";
 
 describe("zoom sequence", () => {
   it("makes several smooth frames of at least 512x512, each closer in, that parse as jobs", () => {
@@ -13,5 +14,14 @@ describe("zoom sequence", () => {
       expect(parseCommand({ type: "job", job })).toEqual({ ok: true, message: { type: "job", job } });
       if (n > 0) expect(job.pixelSize).toBeLessThan(jobs[n - 1]!.pixelSize);
     }
+  });
+
+  it("names the zoom still rendering, so only one runs at a time", () => {
+    const jobs = zoomSequence("zoom-x");
+    const total = tileCount(jobs[0]!);
+    expect(unfinishedZoom([], () => 0)).toBeUndefined();
+    expect(unfinishedZoom(jobs, () => 0)).toBe("zoom-x");
+    expect(unfinishedZoom(jobs, (id) => (id === "zoom-x-4" ? total - 1 : total))).toBe("zoom-x");
+    expect(unfinishedZoom(jobs, () => total)).toBeUndefined();
   });
 });

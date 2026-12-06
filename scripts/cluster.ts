@@ -23,11 +23,12 @@ import { PartitionFilter, type ChaosCommand } from "../src/chaos/command.js";
 import { kindOf, MessageFeed, parseMessageEvents } from "../src/chaos/message-feed.js";
 import { serveControl, type ControlReply } from "../src/chaos/control.js";
 import { serveDashboard } from "../src/chaos/dashboard.js";
+import { NodeSlots } from "../src/chaos/slots.js";
 import type { ClusterStatus, CoordinatorReport, FrameState, NodeReport } from "../src/chaos/dashboard-messages.js";
 import { writePng } from "../src/coordinator/frame-image.js";
 import { startCoordinator, systemClock } from "../src/coordinator/node.js";
 import { assembleFrame, shade, tileCount } from "../src/jobs/mandelbrot.js";
-import { zoomSequence } from "../src/jobs/zoom.js";
+import { unfinishedZoom, zoomSequence } from "../src/jobs/zoom.js";
 import type { JobSpec } from "../src/protocol/messages.js";
 import { applySpeed, SPEED_VARIABLE, speedChange, startingSpeed, type SpeedChange } from "../src/chaos/speed.js";
 import { ScaledClock } from "../src/transport/clock.js";
@@ -160,7 +161,6 @@ function runCoordinator(id: string): void {
 
 function runCluster(): void {
   const isWorker = (name: string) => !Object.hasOwn(ADDRESSES, name);
-  const children = new Map<string, ChildProcess>();
   /** Each node's latest report, for `chaos status`. */
   const statuses = new Map<string, NodeReport>();
   /** The partition in force, sent again to a restarted coordinator. */
@@ -173,12 +173,9 @@ function runCluster(): void {
   /** Zoom jobs submitted from this run, sent to every coordinator, and which frame of which zoom each is. */
   const zoomJobs: JobSpec[] = [];
   const sequences = new Map<string, NonNullable<FrameState["sequence"]>>();
-  /** Nodes killed by a chaos command: left down until a restart command. */
-  const held = new Set<string>();
   const feed = new MessageFeed();
   let stopping = false;
   const watch = (name: string, child: ChildProcess) => {
-    children.set(name, child);
     child.on("message", (message: { status?: NodeReport; job?: JobSpec; tile?: TileReport; messages?: unknown }) => {
       if (message.status !== undefined) statuses.set(name, message.status);
       if (message.messages !== undefined) feed.merge(parseMessageEvents(message.messages));
@@ -191,90 +188,105 @@ function runCluster(): void {
         frame.iterations.set(tile.tile, tile.iterations);
       }
     });
-    child.on("exit", () => children.get(name) === child && statuses.delete(name));
+    child.on("exit", () => slots.live(name) === child && statuses.delete(name));
     if (partition) child.send({ chaos: partition });
     if (zoomJobs.length && !isWorker(name)) child.send({ jobs: zoomJobs });
   };
+  /** Each node's running process, by name. */
+  const running = () => slots.names().flatMap((name) => {
+    const child = slots.live(name);
+    return child?.connected ? [[name, child] as const] : [];
+  });
   /** Sends a chaos command to every node still running. */
   const broadcast = (command: ChaosCommand) => {
-    for (const child of children.values()) if (child.connected) child.send({ chaos: command });
+    for (const [, child] of running()) child.send({ chaos: command });
   };
   // One per run, reused by restarts, so only this run's coordinators can join.
   const env = { ...process.env, [TOKEN_VARIABLE]: randomBytes(32).toString("hex") };
-  const spawn = (id: string) => {
+  const forkCoordinator = (id: string) => {
     const child = fork(fileURLToPath(import.meta.url), [id], { execArgv: ["--import", "tsx"], env: { ...env, [SPEED_VARIABLE]: String(speed.scale) } });
-    watch(id, child);
     child.on("exit", (code, signal) => {
-      if (stopping) return;
-      if (held.has(id)) return console.log(`[cluster] ${id} (pid ${child.pid}) killed; down until: npm run chaos -- restart ${id}`);
       // A coordinator that exits by itself, such as on a busy port, would fail again.
-      if (!signal) return console.log(`[cluster] ${id} exited with code ${code}; not restarting`);
-      console.log(`[cluster] ${id} (pid ${child.pid}) exited (${signal ?? code}); restarting in ${RESTART_AFTER_MS} ms`);
-      setTimeout(() => spawn(id), RESTART_AFTER_MS);
+      const restart = !stopping && signal !== null;
+      if (!stopping && slots.live(id) === child) {
+        console.log(`[cluster] ${id} (pid ${child.pid}) exited (${signal ?? code}); ${!restart ? "not restarting" : slots.held(id) ? `down until: npm run chaos -- restart ${id}` : `restarting in ${RESTART_AFTER_MS} ms`}`);
+      }
+      slots.exited(id, child, { restart });
     });
+    return child;
   };
-  Object.keys(ADDRESSES).forEach(spawn);
   const workerNames: string[] = [];
   const workerScript = fileURLToPath(new URL("./worker.ts", import.meta.url));
-  const spawnWorker = (name: string) => {
+  const forkWorker = (name: string) => {
     if (!workerNames.includes(name)) workerNames.push(name);
     const child = fork(workerScript, [name, String(WORKER_MS_PER_TILE)], { execArgv: ["--import", "tsx"], env: { ...process.env, [SPEED_VARIABLE]: String(speed.scale) } });
-    watch(name, child);
-    child.on("exit", (code, signal) => !stopping && console.log(`[cluster] ${name} exited (${signal ?? code}); down until: npm run chaos -- restart ${name}`));
+    child.on("exit", (code, signal) => {
+      if (!stopping) console.log(`[cluster] ${name} exited (${signal ?? code}); down until: npm run chaos -- restart ${name}`);
+      slots.exited(name, child, { restart: false });
+    });
+    return child;
   };
-  for (let n = 1; n <= WORKERS; n++) spawnWorker(`worker-${n}`);
+  // One live process per node: a restart command and the auto-restart never both start one.
+  const slots: NodeSlots<ChildProcess> = new NodeSlots({
+    start: (name) => {
+      const child = isWorker(name) ? forkWorker(name) : forkCoordinator(name);
+      watch(name, child);
+      return child;
+    },
+    clock: systemClock,
+    restartAfterMs: RESTART_AFTER_MS,
+  });
+  Object.keys(ADDRESSES).forEach((id) => slots.start(id));
+  for (let n = 1; n <= WORKERS; n++) slots.start(`worker-${n}`);
   /** The running coordinator leading in the highest term, if any. */
   const leader = () => {
     let best: { id: string; term: number } | undefined;
     for (const id of Object.keys(ADDRESSES)) {
       const report = statuses.get(id);
-      if (children.get(id)?.connected && report?.kind === "coordinator" && report.role === "leader" && (!best || report.term > best.term)) best = { id, term: report.term };
+      if (slots.live(id)?.connected && report?.kind === "coordinator" && report.role === "leader" && (!best || report.term > best.term)) best = { id, term: report.term };
     }
     return best?.id;
   };
   const handle = async (command: ChaosCommand): Promise<ControlReply> => {
     const unknown = (name: string): ControlReply => ({
       ok: false,
-      error: `${name} is not a running node this cluster started; nodes: ${[...children.keys()].join(", ")}`,
+      error: `${name} is not a running node this cluster started; nodes: ${slots.names().join(", ")}`,
     });
     switch (command.type) {
       case "kill": {
-        const child = children.get(command.node);
+        const child = slots.live(command.node);
         if (!child?.connected) return unknown(command.node);
-        held.add(command.node);
+        slots.hold(command.node);
         child.kill("SIGKILL");
         return { ok: true, did: `killed ${command.node} (pid ${child.pid}); down until restarted` };
       }
       case "restart": {
-        const known = Object.hasOwn(ADDRESSES, command.node) || workerNames.includes(command.node);
-        if (!known) return unknown(command.node);
-        if (children.get(command.node)?.connected) return { ok: false, error: `${command.node} is running; kill it first` };
-        held.delete(command.node);
-        if (isWorker(command.node)) spawnWorker(command.node);
-        else spawn(command.node);
-        return { ok: true, did: `restarted ${command.node}` };
+        const restarted = slots.restart(command.node);
+        return restarted.ok ? { ok: true, did: `restarted ${command.node}` } : restarted;
       }
       case "add-worker": {
         if (workerNames.length >= MAX_WORKERS) return { ok: false, error: `the cluster already has ${MAX_WORKERS} workers, the most it starts` };
         let n = workerNames.length + 1;
         while (workerNames.includes(`worker-${n}`)) n++;
-        spawnWorker(`worker-${n}`);
+        slots.start(`worker-${n}`);
         return { ok: true, did: `started worker-${n}` };
       }
       case "new-job": {
         const to = leader();
         if (!to) return { ok: false, error: "no leader to take the job; try again once one is elected" };
+        const busy = unfinishedZoom(zoomJobs, (job) => Object.keys(frames.get(job)?.tiles ?? {}).length);
+        if (busy) return { ok: false, error: `${busy} is still rendering; one zoom at a time, so start the next once it finishes` };
         const name = `zoom-${Date.now().toString(36)}`;
-        const frames = zoomSequence(name);
-        frames.forEach((job, n) => sequences.set(job.id, { name, frame: n + 1, frames: frames.length }));
-        zoomJobs.push(...frames);
+        const zoom = zoomSequence(name);
+        zoom.forEach((job, n) => sequences.set(job.id, { name, frame: n + 1, frames: zoom.length }));
+        zoomJobs.push(...zoom);
         // Every coordinator keeps the jobs, so whichever leads next submits any the log lacks.
-        for (const [id, child] of children) if (!isWorker(id) && child.connected) child.send({ jobs: frames });
-        return { ok: true, did: `submitted ${name}: ${frames.length} frames of ${frames[0]!.width}x${frames[0]!.height} to ${to}` };
+        for (const [id, child] of running()) if (!isWorker(id)) child.send({ jobs: zoom });
+        return { ok: true, did: `submitted ${name}: ${zoom.length} frames of ${zoom[0]!.width}x${zoom[0]!.height} to ${to}` };
       }
       case "slow":
       case "lie": {
-        const child = children.get(command.worker);
+        const child = slots.live(command.worker);
         if (!child?.connected || !isWorker(command.worker)) return unknown(command.worker);
         child.send({ chaos: command });
         return {
@@ -283,7 +295,7 @@ function runCluster(): void {
         };
       }
       case "partition": {
-        const missing = command.groups.flat().find((name) => !children.has(name));
+        const missing = command.groups.flat().find((name) => !slots.names().includes(name));
         if (missing) return unknown(missing);
         partition = command;
         broadcast(command);
@@ -297,7 +309,7 @@ function runCluster(): void {
         speed = command;
         // One agreed instant for every node, so none runs at the old speed while another runs at the new.
         const change = speedChange(command.scale, Date.now());
-        for (const child of children.values()) if (child.connected) child.send({ speed: change });
+        for (const [, child] of running()) child.send({ speed: change });
         return { ok: true, did: `every node now runs at ${command.scale}x speed` };
       }
       case "status":
@@ -309,7 +321,7 @@ function runCluster(): void {
     speed: speed.scale,
     coordinators: Object.keys(ADDRESSES),
     workers: workerNames,
-    down: [...children].filter(([, child]) => !child.connected).map(([name]) => name),
+    down: slots.names().filter((name) => !slots.live(name)?.connected),
     nodes: Object.fromEntries(statuses),
   });
   mkdirSync(DATA_DIR, { recursive: true });
@@ -348,7 +360,7 @@ function runCluster(): void {
   const stop = () => {
     stopping = true;
     clearInterval(passing);
-    for (const child of children.values()) child.kill();
+    for (const [, child] of running()) child.kill();
     void control.then((server) => server.close());
     void dashboard.then((server) => server?.close());
     rmSync(CONTROL_SOCKET, { force: true });

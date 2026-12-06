@@ -1,5 +1,6 @@
 // A Mandelbrot zoom: several frames closing in on one point, each its own job.
 import type { JobSpec } from "../protocol/messages.js";
+import { tileCount } from "./mandelbrot.js";
 
 export const ZOOM = {
   /** In the seahorse valley, where every frame has detail. */
@@ -27,4 +28,14 @@ export function zoomSequence(name: string, frames: number = ZOOM.frames): JobSpe
     maxIterations: Math.min(1000, 300 + 150 * n),
     smooth: true,
   }));
+}
+
+/**
+ * The name of a zoom among `zooms` with a frame not yet fully committed, if
+ * any, from how many tiles of each job have committed. A zoom adds about 3 MB
+ * to the log, so the cluster runs one at a time.
+ */
+export function unfinishedZoom(zooms: readonly JobSpec[], committed: (job: string) => number): string | undefined {
+  const job = zooms.find((zoom) => committed(zoom.id) < tileCount(zoom));
+  return job?.id.replace(/-\d+$/, "");
 }

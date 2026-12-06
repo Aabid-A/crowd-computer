@@ -195,13 +195,15 @@ export interface Screen {
   coordinators: CoordinatorView[];
   workers: WorkerView[];
   frame: FrameView | undefined;
+  /** A zoom still rendering, if any; the cluster takes one at a time. */
+  zoomRendering: string | undefined;
 }
 
 export function screen(state: LiveState): Screen {
   const { status } = state;
   if (!status) {
     const kind = state.connection === "lost" ? "lost" : "connecting";
-    return { banner: { kind }, leader: undefined, term: undefined, speed: 1, coordinators: [], workers: [], frame: undefined };
+    return { banner: { kind }, leader: undefined, term: undefined, speed: 1, coordinators: [], workers: [], frame: undefined, zoomRendering: undefined };
   }
   const leader = leaderOf(status);
   const side = (name: string) => {
@@ -241,7 +243,8 @@ export function screen(state: LiveState): Screen {
       : frame
         ? { kind: "none" }
         : { kind: "empty" };
-  return { banner, leader: leader?.id, term: leader?.report.term, speed: status.speed, coordinators, workers, frame };
+  const zoomRendering = state.frames.find((f) => f.sequence && Object.keys(f.tiles).length < tileTotal(f.job))?.sequence?.name;
+  return { banner, leader: leader?.id, term: leader?.report.term, speed: status.speed, coordinators, workers, frame, zoomRendering };
 }
 
 /**

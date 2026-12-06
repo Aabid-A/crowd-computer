@@ -109,6 +109,10 @@ describe("dashboard view", () => {
     const state = reduce(after(steady), message({ type: "status", status: steady, frames: [frames[0]!, zoom(1, 2), zoom(2, 0), zoom(3, 0)] }));
     expect(screen(state).frame).toMatchObject({ frame: 2, frames: 3, verified: 0 });
     expect(screen(after(steady)).frame).toMatchObject({ frame: 1, frames: 1 });
+    // One zoom at a time: New job waits while one renders.
+    expect(screen(state).zoomRendering).toBe("z");
+    const finished = reduce(after(steady), message({ type: "status", status: steady, frames: [zoom(1, 2), zoom(2, 2), zoom(3, 2)] }));
+    expect(screen(finished).zoomRendering).toBeUndefined();
   });
 
   it("gives each worker a stable tint slot", () => {

@@ -42,8 +42,10 @@ export function App() {
           <SpeedSlider speed={view.speed} disabled={!live} send={send} />
           <div className="row">
             <span className="label">Job</span>
-            <button type="button" className="primary" disabled={!live || !view.leader} onClick={() => send({ type: "new-job" })}>New job</button>
-            <span className="muted note">A colour Mandelbrot zoom, 4 frames of 512x512</span>
+            <button type="button" className="primary" disabled={!live || !view.leader || view.zoomRendering !== undefined} onClick={() => send({ type: "new-job" })}>New job</button>
+            <span className="muted note">
+              {view.zoomRendering ? `One zoom at a time: ${view.zoomRendering} is still rendering` : "A colour Mandelbrot zoom, 4 frames of 512x512"}
+            </span>
           </div>
           <div className="row">
             <span className="label">Partition</span>
